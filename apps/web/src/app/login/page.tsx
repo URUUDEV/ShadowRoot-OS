@@ -1,7 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createShadowrootBrowserAuthClient } from "@shadowroot/auth/browser";
 import BorderGlow from "@/components/react-bits/border-glow";
 import ShinyText from "@/components/react-bits/shiny-text";
@@ -10,7 +9,6 @@ import { IntelligenceCore } from "@/components/visuals/intelligence-core";
 import { SystemGridBackground } from "@/components/visuals/system-grid-background";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
@@ -18,6 +16,19 @@ export default function LoginPage() {
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const reason = new URLSearchParams(window.location.search).get("reason");
+    if (reason === "no_tenant") {
+      setError(
+        "Your Supabase account authenticated, but is not yet assigned to an active Shadowroot OS tenant workspace."
+      );
+    } else if (reason === "session_error") {
+      setError(
+        "Signed in, but the server could not verify your workspace session. Check database connectivity or contact an administrator."
+      );
+    }
+  }, []);
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -59,8 +70,7 @@ export default function LoginPage() {
         return;
       }
 
-      router.push("/dashboard");
-      router.refresh();
+      window.location.assign("/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {
@@ -87,8 +97,7 @@ export default function LoginPage() {
         setError(verifyErr.message);
         return;
       }
-      router.push("/dashboard");
-      router.refresh();
+      window.location.assign("/dashboard");
     } finally {
       setLoading(false);
     }

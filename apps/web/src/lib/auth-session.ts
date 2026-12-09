@@ -1,10 +1,10 @@
 import "server-only";
 import { AuthenticationError, createShadowrootServerAuthClient } from "@shadowroot/auth/server";
 import type { ActorPrincipal, MembershipRole } from "@shadowroot/core";
-import { tenantMemberships, tenants, users } from "@shadowroot/db";
-import { and, eq } from "drizzle-orm";
+import { users, withTenantContext, withUserContext } from "@shadowroot/db";
+import { sql } from "drizzle-orm";
 import { cookies } from "next/headers";
-import { getServerServices } from "./server-services";
+import { getServerDatabase } from "./server-services";
 
 export const ACTIVE_TENANT_COOKIE = "sr_active_tenant";
 
@@ -75,58 +75,70 @@ export async function resolveAuthenticatedSession(): Promise<AuthenticatedSessio
     // Fall back to aal1 when MFA info is unavailable.
   }
 
-  const { dbHandle } = getServerServices();
-  const memberships = await dbHandle.db
-    .select({
-      tenantId: tenantMemberships.tenantId,
-      role: tenantMemberships.role,
-      customRoleId: tenantMemberships.customRoleId,
-      status: tenantMemberships.status,
-      slug: tenants.slug,
-      name: tenants.name,
-    })
-    .from(tenantMemberships)
-    .innerJoin(tenants, eq(tenantMemberships.tenantId, tenants.id))
-    .where(
-      and(
-        eq(tenantMemberships.userId, user.id),
-        eq(tenantMemberships.status, "ACTIVE")
-      )
-    );
-
-  if (memberships.length === 0) {
-    throw new AuthenticationError(
-      "Authenticated user does not belong to any active tenant."
-    );
+  interface UserMembershipRow {
+    tenant_id: string;
+    role: MembershipRole;
+    custom_role_id: string | null;
+    status: string;
+    slug: string;
+    name: string;
   }
 
-  // Upsert user profile record lazily inside user's authenticated context
-  await dbHandle.db
-    .insert(users)
-    .values({
-      id: user.id,
-      email: user.email ?? `${user.id}@unknown.local`,
-      fullName:
-        (user.user_metadata?.full_name as string | undefined) ??
-        user.email?.split("@")[0] ??
-        "Operator",
-      mfaEnrolled: aal === "aal2",
-      lastSignInAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: users.id,
-      set: {
-        lastSignInAt: new Date(),
-        mfaEnrolled: aal === "aal2",
-        updatedAt: new Date(),
-      },
-    })
-    .catch(() => undefined);
+  const { dbHandle } = getServerDatabase();
+  const memberships = await withUserContext(dbHandle.db, user.id, async (tx) => {
+    const rawRows = await tx.execute(
+      sql`select tenant_id, role, custom_role_id, status, slug, name from app_auth.list_user_memberships()`
+    );
+    const rows = Array.from(rawRows as unknown as Iterable<UserMembershipRow>);
+    return rows.map((row) => ({
+      tenantId: row.tenant_id,
+      role: row.role,
+      customRoleId: row.custom_role_id,
+      status: row.status,
+      slug: row.slug,
+      name: row.name,
+    }));
+  });
+
+  if (memberships.length === 0) {
+    throw new AuthenticationError("NO_ACTIVE_TENANT");
+  }
 
   const requestedCookieTenant = cookieStore.get(ACTIVE_TENANT_COOKIE)?.value;
   const active =
     memberships.find((m) => m.tenantId === requestedCookieTenant) ??
     memberships[0]!;
+
+  // Upsert user profile record lazily inside user's authenticated tenant context
+  await withTenantContext(
+    dbHandle.db,
+    {
+      tenantId: active.tenantId,
+      userId: user.id,
+      actorRole: "authenticated",
+    },
+    async (tx) =>
+      tx
+        .insert(users)
+        .values({
+          id: user.id,
+          email: user.email ?? `${user.id}@unknown.local`,
+          fullName:
+            (user.user_metadata?.full_name as string | undefined) ??
+            user.email?.split("@")[0] ??
+            "Operator",
+          mfaEnrolled: aal === "aal2",
+          lastSignInAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: users.id,
+          set: {
+            lastSignInAt: new Date(),
+            mfaEnrolled: aal === "aal2",
+            updatedAt: new Date(),
+          },
+        })
+  ).catch(() => undefined);
 
   return {
     userId: user.id,

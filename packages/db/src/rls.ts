@@ -46,3 +46,27 @@ export async function withTenantContext<T>(
     return fn(tx as unknown as ShadowrootTx);
   });
 }
+
+/**
+ * Executes a callback inside a transaction scoped strictly to an authenticated user
+ * prior to tenant selection (used for membership discovery via SECURITY DEFINER lookup).
+ */
+export async function withUserContext<T>(
+  db: ShadowrootDb,
+  userId: string,
+  fn: (tx: ShadowrootTx) => Promise<T>
+): Promise<T> {
+  if (!UUID_REGEX.test(userId)) {
+    throw new Error(`Invalid userId UUID for RLS context: "${userId}"`);
+  }
+
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select
+        set_config('app.current_tenant_id', '', true),
+        set_config('app.current_user_id', ${userId}, true),
+        set_config('app.actor_role', 'authenticated', true)`
+    );
+    return fn(tx as unknown as ShadowrootTx);
+  });
+}

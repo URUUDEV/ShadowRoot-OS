@@ -1,3 +1,4 @@
+import { AuthenticationError } from "@shadowroot/auth/server";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { DashboardShell } from "@/components/shell/app-shell";
@@ -13,8 +14,16 @@ export default async function DashboardLayout({
   let session;
   try {
     session = await resolveAuthenticatedSession();
-  } catch {
-    redirect("/login");
+  } catch (err) {
+    if (
+      err instanceof AuthenticationError &&
+      err.message === "NO_ACTIVE_TENANT"
+    ) {
+      redirect("/login?reason=no_tenant");
+    }
+    const reason =
+      err instanceof AuthenticationError ? "unauthenticated" : "session_error";
+    redirect(`/login?reason=${reason}`);
   }
 
   return (

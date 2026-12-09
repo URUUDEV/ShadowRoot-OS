@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -10,6 +10,7 @@ import {
   tenantMemberships,
   tenants,
   withTenantContext,
+  withUserContext,
   type ManagedDbHandle,
 } from "../index.js";
 import {
@@ -164,6 +165,44 @@ describe("Live PostgreSQL 18 migrations, least-privilege roles & RLS isolation",
             .where(eq(approvalRequests.id, approvalIdA))
       ),
       /row-level security policy|permission denied/i
+    );
+  });
+
+  it("discovers only caller active memberships via app_auth.list_user_memberships while keeping direct selects closed", async () => {
+    // Direct unscoped selects remain closed (0 rows) under FORCE ROW LEVEL SECURITY
+    const directMemberships = await appHandle.db.select().from(tenantMemberships);
+    const directTenants = await appHandle.db.select().from(tenants);
+    expect(directMemberships).toHaveLength(0);
+    expect(directTenants).toHaveLength(0);
+
+    // Function fails closed without withUserContext
+    const unscopedFnRows = await appHandle.db.execute(
+      sql`select tenant_id from app_auth.list_user_memberships()`
+    );
+    expect(Array.from(unscopedFnRows)).toHaveLength(0);
+
+    // Inside withUserContext, returns only caller's active tenant(s)
+    const userAMemberships = await withUserContext(appHandle.db, userA, async (tx) => {
+      const rows = await tx.execute(
+        sql`select tenant_id, role, slug from app_auth.list_user_memberships()`
+      );
+      return Array.from(rows) as Array<{
+        tenant_id: string;
+        role: string;
+        slug: string;
+      }>;
+    });
+    expect(userAMemberships).toHaveLength(1);
+    expect(userAMemberships[0]?.tenant_id).toBe(tenantA);
+    expect(userAMemberships[0]?.role).toBe("owner");
+    expect(userAMemberships[0]?.slug).toBe("tenant-alpha");
+
+    // shadowroot_worker must be denied execute on app_auth.list_user_memberships()
+    await expectPostgresError(
+      withUserContext(workerHandle.db, userA, async (tx) =>
+        tx.execute(sql`select tenant_id from app_auth.list_user_memberships()`)
+      ),
+      /permission denied/i
     );
   });
 });

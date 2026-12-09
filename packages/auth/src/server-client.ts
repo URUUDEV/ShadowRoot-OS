@@ -1,4 +1,9 @@
-import { tenantMemberships, type ShadowrootDb, type TenantExecutionContext } from "@shadowroot/db";
+import {
+  tenantMemberships,
+  withTenantContext,
+  type ShadowrootDb,
+  type TenantExecutionContext,
+} from "@shadowroot/db";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { and, eq } from "drizzle-orm";
@@ -72,21 +77,29 @@ export async function requireAuthenticatedTenantContext(params: {
     // Default to aal1 if MFA endpoint is unavailable.
   }
 
-  const rows = await params.db
-    .select({
-      tenantId: tenantMemberships.tenantId,
-      role: tenantMemberships.role,
-      customRoleId: tenantMemberships.customRoleId,
-      status: tenantMemberships.status,
-    })
-    .from(tenantMemberships)
-    .where(
-      and(
-        eq(tenantMemberships.tenantId, params.requestedTenantId),
-        eq(tenantMemberships.userId, user.id)
+  const lookupCtx: TenantExecutionContext = {
+    tenantId: params.requestedTenantId,
+    userId: user.id,
+    actorRole: "authenticated",
+  };
+
+  const rows = await withTenantContext(params.db, lookupCtx, async (tx) =>
+    tx
+      .select({
+        tenantId: tenantMemberships.tenantId,
+        role: tenantMemberships.role,
+        customRoleId: tenantMemberships.customRoleId,
+        status: tenantMemberships.status,
+      })
+      .from(tenantMemberships)
+      .where(
+        and(
+          eq(tenantMemberships.tenantId, params.requestedTenantId),
+          eq(tenantMemberships.userId, user.id)
+        )
       )
-    )
-    .limit(1);
+      .limit(1)
+  );
 
   const membership = rows[0];
   if (!membership || membership.status !== "ACTIVE") {
