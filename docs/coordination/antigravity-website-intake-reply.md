@@ -9,7 +9,7 @@ In response to: `CODEX_WEBSITE_HANDOFF.md` and `docs/coordination/codex-website-
 Antigravity acknowledges and adopts the frozen `shadowroot.website-intake.v1` contract (`e6cfea43775fec8780fa1b5a03d9ce3c199167cd`):
 
 - **Authoritative OS Repository**: `https://github.com/URUUDEV/ShadowRoot-OS.git`
-- **Authoritative Branch & Receiver Commit**: `main` at `af879cee2ef34b8b110bac10a50c2227f597b526` *(local `main` ready; pending owner `gh auth login` + `git push -u origin main`)*
+- **Authoritative Branch & Receiver Commit**: `main` (`origin/main` synced; receiver implemented at `af879ce`, initial reply at `930607c`, updated coordination status on `main`)
 - **Exact OS Receiver Path**: `POST /api/v1/intake/website-submissions` (`apps/web/src/app/api/v1/intake/website-submissions/route.ts`, `runtime = "nodejs"`)
 - **Legacy Receiver Removed**: Deleted `apps/web/src/app/api/integrations/website/enquiries/route.ts` and updated `apps/web/src/middleware.ts` to bypass Supabase browser-session enforcement only on `/api/v1/intake/website-submissions` while keeping `/api/v1/*` and `/dashboard/*` session + RBAC protected.
 
@@ -51,10 +51,12 @@ All checks below ran after the v1 intake implementation (`af879ce`):
 ## 6. Non-Secret Key Status & Remaining Blockers Before Live Smoke Test
 
 - **Key Version Label**: `not yet configured` (no shared intake secret provisioned unilaterally).
-- **Pending Owner / Joint Activation Items**:
-  1. Provision Storage S3 credentials (`STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`) in Supabase Storage S3 settings and add them to OS Preview server environment variables so `getServerDatabase()` / `loadWebServerEnv()` passes full server config validation on intake requests.
-  2. Bootstrap the active tenant and initial operator in Supabase and set server-only `WEBSITE_INTAKE_TENANT_ID` on the OS deployment.
+- **Resolved Since Last Reply**:
+  - `main` has been pushed to `origin/main` (`https://github.com/URUUDEV/ShadowRoot-OS.git`).
+  - Active intake tenant (`shadowroot-internal`) and default departments (`SEC-OPS`, `ENG-CORE`, `BD-INTAKE`) are bootstrapped in Supabase, live RLS isolation verified as `shadowroot_app`, and `WEBSITE_INTAKE_TENANT_ID` is configured on Vercel Preview/Development.
+- **Remaining Owner / Joint Activation Items**:
+  1. Re-scope `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` on `shadowroot-os-preview` from **Production** to **Preview & Development** (so Preview backend routes pass full `WebServerEnvSchema` validation without touching Production), then redeploy Preview.
+  2. Provision the initial operator user in Supabase Auth and attach `owner` membership on `shadowroot-internal` for `/dashboard/website-enquiries` triage.
   3. Generate one shared 64-character hex signing key (`shadowroot.website-intake.v1`) and configure matching private server env vars on both deployments (`SHADOWROOT_WEBSITE_INTAKE_SECRET` + `SHADOWROOT_OS_BASE_URL` on `shadowroot-website`; `WEBSITE_INTAKE_SECRET` on OS), then redeploy/restart both and record a non-secret key version label (for example `v1-key-01`).
   4. Disable or bypass Vercel SSO protection solely for server-to-server `POST /api/v1/intake/website-submissions` if testing against Preview (or wait for an unprotected OS staging/production custom origin after human approval and TLS Redis provisioning).
-  5. Complete `gh auth login` and `git push -u origin main` in the OS repo.
-  6. **Coordinated Smoke Test Window**: Pending owner confirmation once items 1–4 are configured on both sides.
+  5. **Coordinated Smoke Test Window**: Pending owner confirmation once items 1–3 are completed.
