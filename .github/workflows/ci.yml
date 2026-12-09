@@ -1,0 +1,105 @@
+name: CI Verification Pipeline
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [feature/**, staging, main]
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Security, Lint, Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_DB: shadowroot_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d shadowroot_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Secret detection scan
+        run: npm run security:secrets
+
+      - name: Dependency vulnerability audit (high/critical)
+        run: npm audit --audit-level=high
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint security and code checks
+        run: npm run lint
+
+      - name: Initialize PostgreSQL least-privilege roles & apply Drizzle migrations
+        env:
+          APP_ENV: development
+          DATABASE_DIRECT_URL: postgresql://postgres:ci_postgres_password@127.0.0.1:5432/shadowroot_test?sslmode=disable
+        run: |
+          psql "$DATABASE_DIRECT_URL" -f infra/docker/postgres-init/01-roles.sql
+          npm run db:migrate
+
+      - name: Run unit and integration test suites
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://postgres:ci_postgres_password@127.0.0.1:5432/shadowroot_test?sslmode=disable
+        run: npm test
+
+      - name: Validate staging and production environment contracts (static)
+        run: |
+          npm run infra:validate -- --env staging --mode static
+          npm run infra:validate -- --env production --mode static
+
+      - name: Production build (packages, worker, Next.js)
+        env:
+          NEXT_PUBLIC_APP_ENV: development
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key-min-20-chars
+        run: npm run build
+
+      - name: Verify worker container image build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          push: false
+          load: false

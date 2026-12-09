@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-obsidian: #080B10;
+  --color-graphite: #121820;
+  --color-steel: #26313D;
+  --color-emerald-accent: #00D9A0;
+  --color-intel-blue: #38BDF8;
+  --color-platinum: #E8EDF2;
+
+  --font-sans: var(--font-inter), "Inter", system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-space-grotesk), "Space Grotesk", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-obsidian: #080B10;
+  --bg-graphite: #121820;
+  --border-steel: #26313D;
+  --accent-emerald: #00D9A0;
+  --accent-intel-blue: #38BDF8;
+  --text-platinum: #E8EDF2;
+}
+
+body {
+  background-color: var(--bg-obsidian);
+  color: var(--text-platinum);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-heading), system-ui, sans-serif;
+}
+
+*:focus-visible {
+  outline: 2px solid #38BDF8;
+  outline-offset: 2px;
+}
+
+@keyframes sr-orbit-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sr-orbit-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes sr-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.985);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes sr-radar-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sr-pulse-dot {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.sr-orbit-slow {
+  transform-origin: center;
+  animation: sr-orbit-slow 44s linear infinite;
+}
+
+.sr-orbit-reverse {
+  transform-origin: center;
+  animation: sr-orbit-reverse 32s linear infinite;
+}
+
+.sr-breathe {
+  transform-origin: center;
+  animation: sr-breathe 5.5s ease-in-out infinite;
+}
+
+.sr-radar-sweep {
+  transform-origin: center;
+  animation: sr-radar-sweep 7s linear infinite;
+}
+
+.sr-pulse-dot {
+  transform-origin: center;
+  animation: sr-pulse-dot 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sr-orbit-slow,
+  .sr-orbit-reverse,
+  .sr-breathe,
+  .sr-radar-sweep,
+  .sr-pulse-dot {
+    animation: none !important;
+  }
+}

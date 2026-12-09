@@ -1,0 +1,35 @@
+{
+  "name": "@shadowroot/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build --webpack",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@shadowroot/auth": "*",
+    "@shadowroot/config": "*",
+    "@shadowroot/core": "*",
+    "@shadowroot/db": "*",
+    "@shadowroot/observability": "*",
+    "@shadowroot/queue": "*",
+    "@shadowroot/storage": "*",
+    "@supabase/ssr": "^0.6.1",
+    "lucide-react": "^0.511.0",
+    "next": "^16.4.6",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.4",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.9.3"
+  }
+}

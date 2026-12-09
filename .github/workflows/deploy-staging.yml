@@ -1,0 +1,81 @@
+name: Deploy Staging
+
+on:
+  push:
+    branches:
+      - staging
+
+permissions:
+  contents: read
+  deployments: write
+  id-token: write
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    name: Migrate & Deploy Staging
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 25
+
+    env:
+      APP_ENV: staging
+      NEXT_PUBLIC_APP_ENV: staging
+      NEXT_PUBLIC_APP_URL: ${{ vars.STAGING_APP_URL }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.STAGING_SUPABASE_ANON_KEY }}
+      SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.STAGING_SUPABASE_ANON_KEY }}
+      SUPABASE_JWKS_URL: ${{ vars.STAGING_SUPABASE_JWKS_URL }}
+      DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+      WORKER_DATABASE_URL: ${{ secrets.STAGING_WORKER_DATABASE_URL }}
+      DATABASE_DIRECT_URL: ${{ secrets.STAGING_DATABASE_DIRECT_URL }}
+      REDIS_URL: ${{ secrets.STAGING_REDIS_URL }}
+      STORAGE_ENDPOINT: ${{ vars.STAGING_STORAGE_ENDPOINT }}
+      STORAGE_REGION: ${{ vars.STAGING_STORAGE_REGION }}
+      STORAGE_BUCKET: ${{ vars.STAGING_STORAGE_BUCKET }}
+      STORAGE_ACCESS_KEY_ID: ${{ secrets.STAGING_STORAGE_ACCESS_KEY_ID }}
+      STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STAGING_STORAGE_SECRET_ACCESS_KEY }}
+      STORAGE_KMS_KEY_ID: ${{ vars.STAGING_STORAGE_KMS_KEY_ID }}
+      OTEL_SERVICE_NAME: shadowroot-os-staging
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.STAGING_OTEL_ENDPOINT }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate Staging Configuration & Live Connectivity
+        run: npm run infra:validate -- --env staging --mode live
+
+      - name: Apply Drizzle Database Migrations (Staging)
+        run: npm run db:migrate
+
+      - name: Build Staging Artifacts
+        run: npm run build
+
+      - name: Deploy Next.js Staging on Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: npx vercel deploy --target=staging --token="$VERCEL_TOKEN" --yes
+
+      - name: Build Staging Worker Container Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          push: false
+          tags: shadowroot-worker:staging-${{ github.sha }}

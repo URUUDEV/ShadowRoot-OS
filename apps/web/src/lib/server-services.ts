@@ -1,0 +1,57 @@
+import "server-only";
+import { loadWebServerEnv, type WebServerEnv } from "@shadowroot/config";
+import { createAppDbClient, type ManagedDbHandle } from "@shadowroot/db";
+import {
+  createAgentOrchestrationQueue,
+  createRedisClient,
+} from "@shadowroot/queue";
+import { S3PrivateObjectStorage } from "@shadowroot/storage";
+import type { Queue } from "bullmq";
+import type IORedis from "ioredis";
+import type { AgentTaskJobPayload } from "@shadowroot/queue";
+
+interface ServerServicesContainer {
+  env: WebServerEnv;
+  dbHandle: ManagedDbHandle;
+  redis: IORedis;
+  agentQueue: Queue<AgentTaskJobPayload>;
+  storage: S3PrivateObjectStorage;
+}
+
+let cachedServices: ServerServicesContainer | null = null;
+let databaseServices: { env: WebServerEnv; dbHandle: ManagedDbHandle } | null = null;
+export function getServerDatabase() {
+  if (!databaseServices) { const env = loadWebServerEnv(); databaseServices = { env, dbHandle: createAppDbClient(env.DATABASE_URL, env.APP_ENV) }; }
+  return databaseServices;
+}
+
+export function getServerServices(): ServerServicesContainer {
+  if (cachedServices) {
+    return cachedServices;
+  }
+
+  const { env, dbHandle } = getServerDatabase();
+  const redis = createRedisClient({
+    redisUrl: env.REDIS_URL,
+    appEnv: env.APP_ENV,
+    role: "producer",
+  });
+  const agentQueue = createAgentOrchestrationQueue({
+    connection: redis,
+    appEnv: env.APP_ENV,
+  });
+  const storage = new S3PrivateObjectStorage({
+    appEnv: env.APP_ENV,
+    endpoint: env.STORAGE_ENDPOINT,
+    region: env.STORAGE_REGION,
+    bucket: env.STORAGE_BUCKET,
+    accessKeyId: env.STORAGE_ACCESS_KEY_ID,
+    secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY,
+    forcePathStyle: env.STORAGE_FORCE_PATH_STYLE,
+    defaultPresignTtlSeconds: env.STORAGE_PRESIGN_TTL_SECONDS,
+    kmsKeyId: env.STORAGE_KMS_KEY_ID,
+  });
+
+  cachedServices = { env, dbHandle, redis, agentQueue, storage };
+  return cachedServices;
+}

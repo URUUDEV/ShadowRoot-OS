@@ -1,0 +1,37 @@
+{
+  "name": "shadowroot-os",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shadowroot OS — Secure Sprint 1 Infrastructure Foundation",
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:packages": "npm run build --workspace=@shadowroot/config && npm run build --workspace=@shadowroot/observability && npm run build --workspace=@shadowroot/db && npm run build --workspace=@shadowroot/auth && npm run build --workspace=@shadowroot/core && npm run build --workspace=@shadowroot/queue && npm run build --workspace=@shadowroot/storage && npm run build --workspace=@shadowroot/ai-gateway",
+    "build": "npm run build:packages && npm run build --workspace=@shadowroot/worker && npm run build --workspace=@shadowroot/web",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test:unit": "vitest run --config vitest.config.ts --project unit",
+    "test:integration": "vitest run --config vitest.config.ts --project integration",
+    "test": "npm run test:unit && npm run test:integration",
+    "db:generate": "npm run db:generate --workspace=@shadowroot/db",
+    "db:migrate": "npm run db:migrate --workspace=@shadowroot/db",
+    "security:secrets": "tsx infra/scripts/secret-scan.ts",
+    "infra:validate": "tsx infra/scripts/validate-deployment.ts",
+    "infra:bootstrap-tenant": "tsx infra/scripts/bootstrap-tenant.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.4",
+    "@types/node": "^22.19.0",
+    "eslint": "^9.39.4",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.57.0",
+    "vitest": "^5.1.2"
+  }
+}

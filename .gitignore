@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Build outputs
+.next/
+out/
+dist/
+build/
+coverage/
+.turbo/
+*.tsbuildinfo
+
+# Local environment files (NEVER commit credentials)
+.env
+.env.local
+.env.*.local
+.env.development
+.env.staging
+.env.production
+
+# Explicitly keep sanitized templates
+!.env.example
+!.env.development.example
+!.env.staging.example
+!.env.production.example
+
+# Temporary files, keys, and local platform state
+.tmp/
+.tmp*/
+*.pem
+*.key
+*.crt
+.vercel/
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+
+.vercel
+.env*

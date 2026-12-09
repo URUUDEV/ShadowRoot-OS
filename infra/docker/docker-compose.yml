@@ -1,0 +1,132 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    container_name: shadowroot-dev-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shadowroot_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dev_postgres_admin_change_me
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres-init/01-roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    networks:
+      - data_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shadowroot_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: shadowroot-dev-redis
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--requirepass",
+        "dev_redis_change_me",
+        "--appendonly",
+        "yes",
+      ]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - data_internal
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a dev_redis_change_me ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-18T16-25-55Z
+    container_name: shadowroot-dev-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: dev_minio_access_key
+      MINIO_ROOT_PASSWORD: dev_minio_secret_key
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - data_internal
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-02-15T10-36-16Z
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      sleep 3;
+      mc alias set local http://minio:9000 dev_minio_access_key dev_minio_secret_key;
+      mc mb --ignore-existing local/shadowroot-dev-evidence;
+      mc anonymous set none local/shadowroot-dev-evidence;
+      exit 0;
+      "
+    networks:
+      - data_internal
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.121.0
+    container_name: shadowroot-dev-otel
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:4318:4318"
+    networks:
+      - data_internal
+      - worker_restricted
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: apps/worker/Dockerfile
+    container_name: shadowroot-dev-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - ../../.env
+    environment:
+      WORKER_DATABASE_URL: postgresql://shadowroot_worker:dev_worker_change_me@postgres:5432/shadowroot_dev?sslmode=disable
+      REDIS_URL: redis://:dev_redis_change_me@redis:6379/0
+      STORAGE_ENDPOINT: http://minio:9000
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+    networks:
+      - data_internal
+      - worker_restricted
+
+networks:
+  # Isolated internal network: Postgres, Redis, and MinIO have zero internet egress.
+  data_internal:
+    driver: bridge
+    internal: true
+  # Worker egress-controlled network (restricted to gateway endpoints in production).
+  worker_restricted:
+    driver: bridge
+
+volumes:
+  pg_data:
+  redis_data:
+  minio_data:
