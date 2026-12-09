@@ -6,7 +6,7 @@ const PROTECTED_PREFIXES = ["/app", "/dashboard", "/api/v1"];
 export async function middleware(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
   // The machine intake route authenticates its own HMAC; never requires a browser session.
-  if (pathname === "/api/integrations/website/enquiries") return NextResponse.next();
+  if (pathname === "/api/v1/intake/website-submissions") return NextResponse.next();
   const requiresAuth = PROTECTED_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)
   );

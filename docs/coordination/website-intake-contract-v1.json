@@ -1,0 +1,49 @@
+{
+  "contractVersion": "shadowroot.website-intake.v1",
+  "date": "2026-12-09",
+  "websiteCommit": "e6cfea43775fec8780fa1b5a03d9ce3c199167cd",
+  "method": "POST",
+  "path": "/api/v1/intake/website-submissions",
+  "timeoutMs": 10000,
+  "contentType": "application/json",
+  "signature": {
+    "algorithm": "HMAC-SHA256",
+    "prefix": "v1=",
+    "input": "timestampSeconds + dot + exact serialized raw JSON body",
+    "timestampUnit": "whole Unix seconds",
+    "keyEncoding": "UTF-8 configured secret string"
+  },
+  "headers": [
+    "Content-Type",
+    "X-Shadowroot-Timestamp",
+    "X-Shadowroot-Idempotency-Key",
+    "X-Shadowroot-Signature"
+  ],
+  "submissionTypes": [
+    "GENERAL_INQUIRY",
+    "SECURITY_ASSESSMENT",
+    "INCIDENT_RESPONSE",
+    "PARTNERSHIP"
+  ],
+  "payloadFields": [
+    "idempotencyKey",
+    "submissionType",
+    "fullName",
+    "email",
+    "company",
+    "phone",
+    "subject",
+    "message",
+    "sourcePath",
+    "utm",
+    "submittedAt"
+  ],
+  "forbiddenClientAuthority": [
+    "tenantId",
+    "database credentials",
+    "Supabase service role",
+    "signing secret"
+  ],
+  "acknowledgement": "pending from Antigravity",
+  "liveDeliveryVerified": false
+}

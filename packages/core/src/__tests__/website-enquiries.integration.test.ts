@@ -1,75 +1,388 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHmac, randomUUID } from "node:crypto";
 import postgres from "postgres";
-import { createAppDbClient, withTenantContext, websiteEnquiries } from "@shadowroot/db";
-import { acceptWebsiteEnquiry, listWebsiteEnquiries, updateWebsiteEnquiry, type ActorPrincipal } from "../index.js";
-import { startPostgresTestCluster, type PostgresTestCluster } from "../../../db/src/__tests__/pg-test-harness.js";
+import {
+  createAppDbClient,
+  withTenantContext,
+  websiteEnquiries,
+} from "@shadowroot/db";
+import {
+  listWebsiteEnquiries,
+  updateWebsiteEnquiry,
+  WEBSITE_SUBMISSION_TYPES,
+  type ActorPrincipal,
+} from "../index.js";
+import {
+  startPostgresTestCluster,
+  type PostgresTestCluster,
+} from "../../../db/src/__tests__/pg-test-harness.js";
 import { handleWebsiteIntake } from "../../../../apps/web/src/lib/website-intake.js";
 
-describe("Website intake and operator inbox", () => {
+describe("Website intake v1 and operator inbox", () => {
   let cluster: PostgresTestCluster;
   let handle: ReturnType<typeof createAppDbClient>;
-  const tenant = randomUUID(), otherTenant = randomUUID(), user = randomUUID();
-  const actor: ActorPrincipal = { tenantId: tenant, userId: user, actorType: "user", role: "owner", aal: "aal2" };
-  const secret = "test-only-website-intake-key-not-for-deployment";
-  const brief = { service: "software-engineering", objective: "Integration test only", timeline: "As soon as practical", name: "Test Visitor", email: "visitor@example.invalid", phone: "", channel: "email", business: "", industry: "", existing: "", requirements: "", budget: "", consent: true };
+  const tenant = randomUUID();
+  const otherTenant = randomUUID();
+  const user = randomUUID();
+  const actor: ActorPrincipal = {
+    tenantId: tenant,
+    userId: user,
+    actorType: "user",
+    role: "owner",
+    aal: "aal2",
+  };
+  // 64-char hex secret used strictly as a UTF-8 key string (matches website adapter)
+  const secret =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+  function makePayload(overrides: Record<string, unknown> = {}) {
+    return {
+      idempotencyKey: randomUUID(),
+      submissionType: "SECURITY_ASSESSMENT",
+      fullName: "Ada Lovelace",
+      email: "ada@example.invalid",
+      company: "Analytical Engines Ltd",
+      phone: "+44 20 7946 0000",
+      subject: "Cloud & Kubernetes security review",
+      message:
+        "Requesting an external and Kubernetes posture assessment for Q1.",
+      sourcePath: "/contact",
+      utm: { source: "website", medium: "organic", campaign: "q1-assessment" },
+      submittedAt: new Date().toISOString(),
+      ...overrides,
+    };
+  }
+
+  function makeRequest(
+    payload: unknown,
+    opts?: {
+      rawBody?: string;
+      timestamp?: string;
+      signature?: string;
+      idempotencyHeader?: string;
+      contentType?: string;
+    }
+  ) {
+    const raw = opts?.rawBody ?? JSON.stringify(payload);
+    const timestamp =
+      opts?.timestamp ?? String(Math.floor(Date.now() / 1000));
+    const sigHex = createHmac("sha256", Buffer.from(secret, "utf8"))
+      .update(Buffer.from(`${timestamp}.`, "utf8"))
+      .update(Buffer.from(raw, "utf8"))
+      .digest("hex");
+    const signature = opts?.signature ?? `v1=${sigHex}`;
+    const bodyIdKey =
+      typeof payload === "object" && payload !== null && "idempotencyKey" in payload
+        ? String((payload as { idempotencyKey: unknown }).idempotencyKey)
+        : randomUUID();
+    const idempotencyHeader = opts?.idempotencyHeader ?? bodyIdKey;
+
+    return new Request("http://localhost/api/v1/intake/website-submissions", {
+      method: "POST",
+      headers: {
+        "Content-Type": opts?.contentType ?? "application/json",
+        "X-Shadowroot-Timestamp": timestamp,
+        "X-Shadowroot-Idempotency-Key": idempotencyHeader,
+        "X-Shadowroot-Signature": signature,
+      },
+      body: raw,
+    });
+  }
+
+  const send = (req: Request) =>
+    handleWebsiteIntake(req, {
+      secret,
+      tenantId: tenant,
+      getDb: () => handle.db,
+    });
+
   beforeAll(async () => {
     cluster = await startPostgresTestCluster();
     const admin = postgres(cluster.adminUrl, { max: 1 });
-    try { await admin`insert into tenants (id,slug,name) values (${tenant},'website-test','Website test'),(${otherTenant},'website-other','Other tenant')`; }
-    finally { await admin.end(); }
+    try {
+      await admin`
+        insert into tenants (id, slug, name)
+        values (${tenant}, 'website-test', 'Website test'),
+               (${otherTenant}, 'website-other', 'Other tenant')
+      `;
+    } finally {
+      await admin.end();
+    }
     handle = createAppDbClient(cluster.appUrl, "development");
   });
-  afterAll(async () => { await handle?.close(); await cluster?.stop(); });
-  function request(body: unknown, override?: { signature?: string; timestamp?: string }) {
-    const raw = JSON.stringify(body), timestamp = override?.timestamp ?? String(Date.now());
-    const signature = override?.signature ?? createHmac("sha256", secret).update(timestamp + "." + raw).digest("hex");
-    return new Request("http://localhost/api/integrations/website/enquiries", { method: "POST", headers: { "Content-Type": "application/json", "X-Shadowroot-Timestamp": timestamp, "X-Shadowroot-Signature": signature }, body: raw });
-  }
-  const send = (req: Request) => handleWebsiteIntake(req, { secret, tenantId: tenant, getDb: () => handle.db });
-  it("rejects unsigned, tampered and expired requests before persistence", async () => {
-    const body = { submissionId: randomUUID(), brief };
-    expect((await send(request(body, { signature: "0".repeat(64) }))).status).toBe(401);
-    expect((await send(request(body, { timestamp: String(Date.now() - 600_000) }))).status).toBe(401);
-    expect(await listWebsiteEnquiries(handle.db, actor)).toHaveLength(0);
+
+  afterAll(async () => {
+    await handle?.close();
+    await cluster?.stop();
   });
-  it("persists a receipt and suppresses concurrent duplicates atomically", async () => {
-    const body = { submissionId: randomUUID(), brief };
-    const responses = await Promise.all([send(request(body)), send(request(body)), send(request(body))]);
-    expect(responses.map(r=>r.status).sort()).toEqual([200,200,201]);
-    const receipts = await Promise.all(responses.map(r=>r.json()));
-    expect(new Set(receipts.map(r=>r.reference)).size).toBe(1);
+
+  it("verifies raw-body HMAC (UTF-8 key + Unicode/whitespace) and rejects bad/stale/ms/unprefixed signatures", async () => {
+    const payload = makePayload({
+      fullName: "Zoë Müller — Ops",
+      message: "Need Unicode-safe   HMAC verification over exact raw JSON bytes.",
+    });
+    // Non-canonical whitespace formatting preserved in exact raw bytes
+    const rawWithWhitespace = JSON.stringify(payload, null, 2) + "\n";
+
+    // Reject 13-digit milliseconds timestamp
+    const msTimestamp = String(Date.now());
+    expect(
+      (await send(makeRequest(payload, { timestamp: msTimestamp }))).status
+    ).toBe(401);
+
+    // Reject stale (>300s) seconds timestamp
+    const staleSec = String(Math.floor(Date.now() / 1000) - 600);
+    expect(
+      (await send(makeRequest(payload, { timestamp: staleSec }))).status
+    ).toBe(401);
+
+    // Reject unprefixed hex HMAC signature
+    const unprefixed = createHmac("sha256", Buffer.from(secret, "utf8"))
+      .update(`${Math.floor(Date.now() / 1000)}.${rawWithWhitespace}`)
+      .digest("hex");
+    expect(
+      (
+        await send(
+          makeRequest(payload, {
+            rawBody: rawWithWhitespace,
+            signature: unprefixed,
+          })
+        )
+      ).status
+    ).toBe(401);
+
+    // Reject hex-decoded key assumption (must use UTF-8 string key, not Buffer.from(secret, 'hex'))
+    const nowSec = String(Math.floor(Date.now() / 1000));
+    const wrongKeyHex = createHmac("sha256", Buffer.from(secret, "hex"))
+      .update(`${nowSec}.${rawWithWhitespace}`)
+      .digest("hex");
+    expect(
+      (
+        await send(
+          makeRequest(payload, {
+            rawBody: rawWithWhitespace,
+            timestamp: nowSec,
+            signature: `v1=${wrongKeyHex}`,
+          })
+        )
+      ).status
+    ).toBe(401);
+
+    // Reject invalid signature
+    expect(
+      (
+        await send(
+          makeRequest(payload, { signature: `v1=${"0".repeat(64)}` })
+        )
+      ).status
+    ).toBe(401);
+
+    // Valid raw-body UTF-8 HMAC with Unicode and extra whitespace succeeds
+    const validRes = await send(
+      makeRequest(payload, { rawBody: rawWithWhitespace })
+    );
+    expect(validRes.status).toBe(201);
+    const validBody = (await validRes.json()) as {
+      received: boolean;
+      submissionId: string;
+      reference: string;
+    };
+    expect(validBody.received).toBe(true);
+    expect(validBody.submissionId).toBe(payload.idempotencyKey.toLowerCase());
+    expect(validBody.reference).toMatch(/^SUB-/);
+  });
+
+  it("persists receipts atomically, handles 24h retries, concurrent duplicates, and conflicts", async () => {
+    const twelveHoursAgo = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
+    const payload = makePayload({ submittedAt: twelveHoursAgo });
+
+    // Concurrent bursts produce exactly one 201 and two 200 duplicates
+    const responses = await Promise.all([
+      send(makeRequest(payload)),
+      send(makeRequest(payload)),
+      send(makeRequest(payload)),
+    ]);
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 200, 201]);
+
+    const receipts = (await Promise.all(responses.map((r) => r.json()))) as Array<{
+      received: boolean;
+      duplicate?: boolean;
+      submissionId: string;
+      reference: string;
+    }>;
+    expect(new Set(receipts.map((r) => r.reference)).size).toBe(1);
+    expect(receipts.every((r) => r.received && r.reference.startsWith("SUB-"))).toBe(true);
+
+    // Retry later with original 12h-old submittedAt and fresh header timestamp -> 200 duplicate
+    const retryRes = await send(makeRequest(payload));
+    expect(retryRes.status).toBe(200);
+    const retryJson = (await retryRes.json()) as {
+      received: boolean;
+      duplicate: boolean;
+      submissionId: string;
+    };
+    expect(retryJson.received).toBe(true);
+    expect(retryJson.duplicate).toBe(true);
+    expect(retryJson.submissionId).toBe(payload.idempotencyKey.toLowerCase());
+
+    // Altered payload with same idempotencyKey -> 409 conflict
+    const conflictRes = await send(
+      makeRequest({ ...payload, subject: "Altered conflicting subject" })
+    );
+    expect(conflictRes.status).toBe(409);
+  });
+
+  it("rejects mismatched idempotency headers, tenantId, extra fields, and oversized bodies", async () => {
+    const valid = makePayload();
+    // Mismatched X-Shadowroot-Idempotency-Key header
+    expect(
+      (
+        await send(
+          makeRequest(valid, { idempotencyHeader: randomUUID() })
+        )
+      ).status
+    ).toBe(400);
+
+    // Oversized (>16 KiB) raw body
+    expect(
+      (
+        await send(
+          makeRequest(makePayload({ message: "a".repeat(20_000) }))
+        )
+      ).status
+    ).toBe(413);
+
+    // Extra forbidden fields / invalid fields
+    const malformedCases = [
+      makePayload({ tenantId: otherTenant }),
+      makePayload({ consent: true }),
+      makePayload({ email: "not-an-email" }),
+      makePayload({ fullName: "A" }),
+      makePayload({ subject: "Hi" }),
+      makePayload({ message: "Short" }),
+      makePayload({ sourcePath: "https://evil.example/phish" }),
+      makePayload({
+        submittedAt: new Date(Date.now() - 25 * 3600 * 1000).toISOString(),
+      }),
+    ];
+    for (const bad of malformedCases) {
+      expect((await send(makeRequest(bad))).status).toBe(400);
+    }
+  });
+
+  it("supports all four submission categories and rolls back on audit/storage failure", async () => {
+    for (const submissionType of WEBSITE_SUBMISSION_TYPES) {
+      const payload = makePayload({ submissionType });
+      const res = await send(makeRequest(payload));
+      expect(res.status).toBe(201);
+    }
+
+    // Force an audit_logs failure inside Postgres to prove transactional rollback
+    const rollbackKey = randomUUID();
+    const admin = postgres(cluster.adminUrl, { max: 1 });
+    try {
+      await admin`
+        CREATE OR REPLACE FUNCTION test_fail_audit_fn() RETURNS trigger AS $$
+        BEGIN
+          RAISE EXCEPTION 'simulated audit storage failure';
+        END;
+        $$ LANGUAGE plpgsql;
+      `;
+      await admin`
+        CREATE TRIGGER test_fail_audit_trigger
+        BEFORE INSERT ON public.audit_logs
+        FOR EACH ROW
+        WHEN (NEW.event_type = 'website_enquiry.received')
+        EXECUTE FUNCTION test_fail_audit_fn();
+      `;
+
+      const res = await send(makeRequest(makePayload({ idempotencyKey: rollbackKey })));
+      expect(res.status).toBe(503);
+      const errBody = await res.text();
+      expect(errBody).not.toContain("simulated audit");
+      expect(errBody).not.toContain(secret);
+    } finally {
+      await admin`DROP TRIGGER IF EXISTS test_fail_audit_trigger ON public.audit_logs;`;
+      await admin`DROP FUNCTION IF EXISTS test_fail_audit_fn();`;
+      await admin.end();
+    }
+
     const inbox = await listWebsiteEnquiries(handle.db, actor);
-    expect(inbox).toHaveLength(1); expect(inbox[0]!.brief.email).toBe(brief.email);
-    const conflict = await send(request({ ...body, brief: { ...brief, objective: "Changed payload" } }));
-    expect(conflict.status).toBe(409);
+    expect(
+      inbox.some((row) => row.reference === `SUB-${rollbackKey.toUpperCase()}`)
+    ).toBe(false);
+    // Double-check table row count didn't store rollbackKey
+    const stored = await withTenantContext(
+      handle.db,
+      { tenantId: tenant, actorRole: "authenticated" },
+      (tx) =>
+        tx.execute(
+          `select count(*)::int as c from website_enquiries where submission_id = '${rollbackKey}'`
+        )
+    );
+    expect((stored[0] as { c: number }).c).toBe(0);
   });
-  it("rejects malformed fields, omitted consent and caller-selected tenant", async () => {
-    for (const body of [
-      { submissionId: randomUUID(), brief: { ...brief, consent: false } },
-      { submissionId: randomUUID(), brief: { ...brief, email: "invalid" } },
-      { submissionId: randomUUID(), brief: { ...brief, objective: "x".repeat(1801) } },
-      { submissionId: randomUUID(), brief, tenantId: otherTenant },
-    ]) expect((await send(request(body))).status).toBe(400);
-  });
-  it("isolates tenants and protects personal data with separate inbox permissions", async () => {
+
+  it("isolates tenants, enforces RBAC, keeps PII out of audit logs, and fails closed", async () => {
     const rows = await listWebsiteEnquiries(handle.db, actor);
-    expect(await listWebsiteEnquiries(handle.db, { ...actor, tenantId: otherTenant })).toHaveLength(0);
-    for (const role of ["viewer", "engineer", "analyst", "security_lead"] as const)
-      await expect(listWebsiteEnquiries(handle.db, { ...actor, role })).rejects.toMatchObject({ statusCode: 403 });
-    await expect(updateWebsiteEnquiry(handle.db, { ...actor, tenantId: otherTenant }, { id: rows[0]!.id, status: "CONTACTED" })).rejects.toMatchObject({ statusCode: 404 });
-    await updateWebsiteEnquiry(handle.db, actor, { id: rows[0]!.id, status: "REVIEWING" });
-    expect((await listWebsiteEnquiries(handle.db, actor))[0]!.status).toBe("REVIEWING");
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    expect(
+      await listWebsiteEnquiries(handle.db, { ...actor, tenantId: otherTenant })
+    ).toHaveLength(0);
+
+    for (const role of ["viewer", "engineer", "analyst", "security_lead"] as const) {
+      await expect(
+        listWebsiteEnquiries(handle.db, { ...actor, role })
+      ).rejects.toMatchObject({ statusCode: 403 });
+    }
+
+    await expect(
+      updateWebsiteEnquiry(
+        handle.db,
+        { ...actor, tenantId: otherTenant },
+        { id: rows[0]!.id, status: "CONTACTED" }
+      )
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    await updateWebsiteEnquiry(handle.db, actor, {
+      id: rows[0]!.id,
+      status: "REVIEWING",
+    });
+    expect(
+      (await listWebsiteEnquiries(handle.db, actor)).find(
+        (r) => r.id === rows[0]!.id
+      )?.status
+    ).toBe("REVIEWING");
+
+    // Raw query without tenant context returns 0 rows (FORCE RLS)
     expect(await handle.db.select().from(websiteEnquiries)).toHaveLength(0);
+
+    // Worker role has zero access to website_enquiries
     const worker = postgres(cluster.workerUrl);
-    try { await expect(worker`select * from website_enquiries`).rejects.toMatchObject({ code: "42501" }); } finally { await worker.end(); }
-    const audits = await withTenantContext(handle.db, { tenantId: tenant, actorRole: "authenticated" }, tx=>tx.execute("select metadata from audit_logs where event_type like 'website_enquiry.%'"));
-    expect(JSON.stringify(audits)).not.toContain(brief.email);
-  });
-  it("classifies Academy interest and fails closed when not configured", async () => {
-    await acceptWebsiteEnquiry(handle.db, tenant, { submissionId: randomUUID(), brief: { ...brief, service: "academy" } });
-    expect((await listWebsiteEnquiries(handle.db, actor)).some(e=>e.kind === "ACADEMY")).toBe(true);
-    const unavailable = await handleWebsiteIntake(request({}), { getDb: () => { throw Error("Must not connect"); } });
+    try {
+      await expect(
+        worker`select * from website_enquiries`
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await worker.end();
+    }
+
+    // No visitor PII in audit_logs metadata
+    const audits = await withTenantContext(
+      handle.db,
+      { tenantId: tenant, actorRole: "authenticated" },
+      (tx) =>
+        tx.execute(
+          "select metadata from audit_logs where event_type like 'website_enquiry.%'"
+        )
+    );
+    expect(JSON.stringify(audits)).not.toContain("ada@example.invalid");
+
+    // Fail-closed 503 when intake secret/tenant are absent
+    const unavailable = await handleWebsiteIntake(
+      makeRequest(makePayload()),
+      { getDb: () => { throw new Error("Must not connect"); } }
+    );
     expect(unavailable.status).toBe(503);
   });
 });
