@@ -19,6 +19,7 @@
     "@shadowroot/storage": "*",
     "@supabase/ssr": "^0.6.1",
     "lucide-react": "^0.511.0",
+    "motion": "^15.0.2",
     "next": "^16.4.6",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

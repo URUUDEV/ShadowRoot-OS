@@ -1,4 +1,6 @@
 import Link from "next/link";
+import CountUp from "@/components/react-bits/count-up";
+import StatusMark from "@/components/react-bits/status-mark";
 import {
   Badge,
   EmptyState,
@@ -23,25 +25,25 @@ export default async function DashboardOverviewPage() {
   const kpis = [
     {
       label: "Active Departments",
-      value: String(data.counts.departments).padStart(2, "0"),
+      value: data.counts.departments,
       href: "/dashboard/departments",
       accent: "text-[#38BDF8]",
     },
     {
       label: "Registered AI Agents",
-      value: String(data.counts.agents).padStart(2, "0"),
+      value: data.counts.agents,
       href: "/dashboard/ai-workforce",
       accent: "text-[#00D9A0]",
     },
     {
       label: "Open Tasks",
-      value: String(data.counts.activeTasks).padStart(2, "0"),
+      value: data.counts.activeTasks,
       href: "/dashboard/tasks",
       accent: "text-[#E8EDF2]",
     },
     {
       label: "Pending Approvals",
-      value: String(data.counts.pendingApprovals).padStart(2, "0"),
+      value: data.counts.pendingApprovals,
       href: "/dashboard/approvals",
       accent:
         data.counts.pendingApprovals > 0
@@ -59,15 +61,23 @@ export default async function DashboardOverviewPage() {
         title={`${data.tenant.name} — Operational Overview`}
         description="Live tenant-scoped telemetry queried directly from Managed PostgreSQL under FORCE Row-Level Security."
         actions={
-          <StatusIndicator
-            label={
-              data.tenant.mfaRequiredForPrivileged
-                ? "Privileged MFA Enforced"
-                : "MFA Optional"
-            }
-            tone={data.tenant.mfaRequiredForPrivileged ? "emerald" : "amber"}
-            pulse={data.tenant.mfaRequiredForPrivileged}
-          />
+          <div className="flex items-center gap-2">
+            <StatusMark
+              status={data.tenant.mfaRequiredForPrivileged ? "done" : "pending"}
+              doneColor="#00D9A0"
+              color="#38BDF8"
+              size={16}
+            />
+            <StatusIndicator
+              label={
+                data.tenant.mfaRequiredForPrivileged
+                  ? "Privileged MFA Enforced"
+                  : "MFA Optional"
+              }
+              tone={data.tenant.mfaRequiredForPrivileged ? "emerald" : "amber"}
+              pulse={data.tenant.mfaRequiredForPrivileged}
+            />
+          </div>
         }
       />
 
@@ -81,7 +91,13 @@ export default async function DashboardOverviewPage() {
               <p
                 className={`mt-2 font-mono text-3xl font-semibold ${kpi.accent}`}
               >
-                {kpi.value}
+                <CountUp
+                  to={kpi.value}
+                  duration={0.8}
+                  easing="easeOut"
+                  trigger="load"
+                  className="tabular-nums"
+                />
               </p>
             </SpotlightCard>
           </Link>

@@ -9,6 +9,11 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
+import BlurText from "@/components/react-bits/blur-text";
+import BorderGlow from "@/components/react-bits/border-glow";
+import Magnet from "@/components/react-bits/magnet";
+import ShinyText from "@/components/react-bits/shiny-text";
+import StatusMark from "@/components/react-bits/status-mark";
 import { Badge, StatusIndicator } from "@/components/ui/primitives";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { AgentGlyph } from "@/components/visuals/agent-glyph";
@@ -161,7 +166,17 @@ export default function HomePage() {
             </div>
 
             <h1 className="font-heading text-4xl font-semibold tracking-tight text-[#E8EDF2] sm:text-5xl lg:text-[52px] lg:leading-[1.08]">
-              Intelligence, security, precision and control in one command plane.
+              <BlurText
+                text="Intelligence, security, precision and control in one command plane."
+                animateBy="words"
+                direction="bottom"
+                delay={40}
+                stepDuration={0.28}
+                blur={6}
+                distance={14}
+                trigger="load"
+                color="#E8EDF2"
+              />
             </h1>
 
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-400">
@@ -172,13 +187,21 @@ export default function HomePage() {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2 rounded-lg bg-[#00D9A0] px-5 py-2.5 text-sm font-semibold text-[#080B10] transition-colors hover:bg-[#00D9A0]/90"
+              <Magnet
+                padding={44}
+                magnetStrength={5}
+                maxOffset={6}
+                tilt={0}
+                scale={1.01}
               >
-                <span>Open Command Centre</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+                <Link
+                  href="/dashboard"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#00D9A0] px-5 py-2.5 text-sm font-semibold text-[#080B10] transition-colors hover:bg-[#00D9A0]/90"
+                >
+                  <span>Open Command Centre</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </Magnet>
               <Link
                 href="/login"
                 className="inline-flex items-center gap-2 rounded-lg border border-[#26313D] bg-[#121820] px-5 py-2.5 text-sm font-medium text-[#E8EDF2] transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8]"
@@ -188,13 +211,31 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-[#26313D] bg-[#121820]/70 p-8">
-            <IntelligenceCore size="lg" active />
-            <div className="mt-4 flex items-center gap-2 font-mono text-[11px] text-slate-400">
-              <Sparkles className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
-              <span>SHADOWROOT INTELLIGENCE CORE · SPRINT 1 LOCKED</span>
+          <BorderGlow
+            backgroundColor="#121820"
+            borderRadius={16}
+            glowColor="165 100 43"
+            colors={["#00D9A0", "#38BDF8", "#1E293B"]}
+            glowIntensity={0.42}
+            glowRadius={22}
+            fillOpacity={0.06}
+            className="w-full"
+          >
+            <div className="flex flex-col items-center justify-center p-8">
+              <IntelligenceCore size="lg" active />
+              <div className="mt-4 flex items-center gap-2 font-mono text-[11px] text-slate-400">
+                <Sparkles className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
+                <ShinyText
+                  text="SHADOWROOT INTELLIGENCE CORE · SPRINT 1 LOCKED"
+                  color="#94A3B8"
+                  shineColor="#E8EDF2"
+                  speed={5}
+                  shineWidth={26}
+                  glow={0}
+                />
+              </div>
             </div>
-          </div>
+          </BorderGlow>
         </section>
 
         {/* Core Architecture Pillars */}
@@ -238,9 +279,12 @@ export default function HomePage() {
                 Proposed Agent Visual Identities
               </h2>
             </div>
-            <p className="font-mono text-[11px] text-slate-400">
-              Illustrative roster identities · Autonomous execution remains locked in Sprint 1
-            </p>
+            <div className="flex items-center gap-2 font-mono text-[11px] text-slate-400">
+              <StatusMark status="pending" size={16} color="#00D9A0" />
+              <span>
+                Illustrative roster identities · Autonomous execution remains locked in Sprint 1
+              </span>
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -68,15 +68,19 @@ export function Panel({
   title,
   subtitle,
   action,
+  className = "",
   children,
 }: {
   title?: string;
   subtitle?: string;
   action?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-[#26313D] bg-[#121820] shadow-[0_1px_0_0_rgba(232,237,242,0.03)]">
+    <section
+      className={`rounded-xl border border-[#26313D] bg-[#121820] shadow-[0_1px_0_0_rgba(232,237,242,0.03)] ${className}`}
+    >
       {(title || action) && (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#26313D] px-5 py-4">
           <div>

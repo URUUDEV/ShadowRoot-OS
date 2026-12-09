@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { createShadowrootBrowserAuthClient } from "@shadowroot/auth/browser";
+import BorderGlow from "@/components/react-bits/border-glow";
+import ShinyText from "@/components/react-bits/shiny-text";
 import { Badge, Panel } from "@/components/ui/primitives";
 import { IntelligenceCore } from "@/components/visuals/intelligence-core";
 import { SystemGridBackground } from "@/components/visuals/system-grid-background";
@@ -104,17 +106,35 @@ export default function LoginPage() {
               SHADOWROOT OS
             </p>
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#38BDF8]">
-              Operator Access
+              <ShinyText
+                text="Operator Access"
+                color="#38BDF8"
+                shineColor="#E8EDF2"
+                speed={5}
+                shineWidth={28}
+                glow={0}
+              />
             </p>
           </div>
         </div>
         <Badge tone="emerald">AAL2 MFA</Badge>
       </div>
 
-      <Panel
-        title={factorId ? "Verify MFA Factor (AAL2)" : "Operator Authentication"}
-        subtitle="Privileged actions require verified MFA session assurance."
+      <BorderGlow
+        backgroundColor="#121820"
+        borderRadius={12}
+        glowColor="199 95 60"
+        colors={["#38BDF8", "#00D9A0", "#1E293B"]}
+        glowIntensity={0.35}
+        glowRadius={18}
+        fillOpacity={0.05}
+        className="w-full"
       >
+        <Panel
+          title={factorId ? "Verify MFA Factor (AAL2)" : "Operator Authentication"}
+          subtitle="Privileged actions require verified MFA session assurance."
+          className="border-0 bg-transparent"
+        >
         {!isConfigured && (
           <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-200">
             Configure <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
@@ -208,6 +228,7 @@ export default function LoginPage() {
           </form>
         )}
       </Panel>
+      </BorderGlow>
     </main>
   );
 }
