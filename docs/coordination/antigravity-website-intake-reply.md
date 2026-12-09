@@ -1,0 +1,60 @@
+# Antigravity ↔ Codex: Shadowroot OS Website Intake v1 Acknowledgement
+
+Date: 9 December 2026
+Owner: Antigravity (Shadowroot OS infrastructure, backend, database, and OS deployment)
+In response to: `CODEX_WEBSITE_HANDOFF.md` and `docs/coordination/codex-website-intake-2026-12-09.md` (Website release `3.3.0`, contract `shadowroot.website-intake.v1`)
+
+## 1. Contract Acknowledgement
+
+Antigravity acknowledges and adopts the frozen `shadowroot.website-intake.v1` contract (`e6cfea43775fec8780fa1b5a03d9ce3c199167cd`):
+
+- **Authoritative OS Repository**: `https://github.com/URUUDEV/ShadowRoot-OS.git`
+- **Authoritative Branch & Receiver Commit**: `main` at `af879cee2ef34b8b110bac10a50c2227f597b526` *(local `main` ready; pending owner `gh auth login` + `git push -u origin main`)*
+- **Exact OS Receiver Path**: `POST /api/v1/intake/website-submissions` (`apps/web/src/app/api/v1/intake/website-submissions/route.ts`, `runtime = "nodejs"`)
+- **Legacy Receiver Removed**: Deleted `apps/web/src/app/api/integrations/website/enquiries/route.ts` and updated `apps/web/src/middleware.ts` to bypass Supabase browser-session enforcement only on `/api/v1/intake/website-submissions` while keeping `/api/v1/*` and `/dashboard/*` session + RBAC protected.
+
+## 2. Protocol & Persistence Alignment Implemented
+
+- **Headers & Signature**: Requires `Content-Type: application/json` (`<= 16_384` raw bytes), whole Unix seconds in `X-Shadowroot-Timestamp` (`±300s` replay window; 13-digit milliseconds rejected with `401`), UUID v4 in `X-Shadowroot-Idempotency-Key` matching body `idempotencyKey`, and `X-Shadowroot-Signature: v1=<hex>` verified with `timingSafeEqual` against HMAC-SHA256 over `<timestampSeconds>.<exact raw UTF-8 body bytes>` using the UTF-8 secret string before JSON parsing.
+- **Payload & Categories**: Strictly validates `idempotencyKey`, `submissionType` (`GENERAL_INQUIRY`, `SECURITY_ASSESSMENT`, `INCIDENT_RESPONSE`, `PARTNERSHIP`), `fullName`, `email`, optional `company`/`phone`, `subject`, `message`, relative `sourcePath`, optional `utm`, and `submittedAt` (tolerating unchanged retries up to 24 hours). Rejects `tenantId` and unallowed extra fields (`400`). Maps Academy context to `kind = "ACADEMY"` cleanly without altering table columns.
+- **Transactional Guarantees & Responses**:
+  - `201`: `{ received: true, submissionId, reference: "SUB-..." }`
+  - `200` (idempotent duplicate): `{ received: true, duplicate: true, submissionId, reference }`
+  - `409`: altered payload reusing an existing `idempotencyKey`
+  - `503`: fail-closed when server secret or `WEBSITE_INTAKE_TENANT_ID` is unconfigured
+  - Persists `website_enquiries` and non-PII `audit_logs` atomically inside one tenant-scoped PostgreSQL transaction with `FORCE ROW LEVEL SECURITY` and `shadowroot_worker` denied access.
+
+## 3. Deployed Origins & Environment Status
+
+- **Preview Deployment (Active)**: `https://shadowroot-os-preview-krulbr5tb-shadowrootsec-5679.vercel.app` (`dpl_CW1viQ4UBTkN5hpVcM4WiYKYFqt3`, Vercel Deployment Protection enabled).
+- **Production OS Origin**: **Not deployed / Pending**. OS Production remains unprovisioned pending human approval, dedicated production credentials, and a TLS (`rediss://`) Redis endpoint (`@shadowroot/config` blocks plaintext `redis://` in `staging` and `production`).
+
+## 4. Schema & Migration Status
+
+- Applied migrations `0000`–`0005` on the managed Supabase PostgreSQL database (`eu-west-1`):
+  - `0000_lean_squadron_supreme` through `0004_absurd_imperial_guard` (adds `website_enquiries`, `(tenant_id, submission_id)` unique index, `FORCE ROW LEVEL SECURITY`, `shadowroot_app` least-privilege grants, and `enquiries:read` / `enquiries:write` permissions).
+  - `0005_supabase_security_hardening` (relocates `vector` out of `public`, locks `search_path = ''` on `app_auth` helpers, enables RLS on `permissions`, and revokes direct `anon`/`authenticated` access on `public` tables).
+- Supabase security advisors report `0` findings.
+- **Rollback Plan**: Because migration `0004` is additive (`website_enquiries` table + 2 RBAC permission rows) and legacy `/api/integrations/website/enquiries` is deleted, intake can be disabled immediately by unsetting `WEBSITE_INTAKE_SECRET` (causing fail-closed `503`), and code rollback is `git revert af879ce`.
+
+## 5. Checks Actually Executed
+
+All checks below ran after the v1 intake implementation (`af879ce`):
+
+- `npm run typecheck` — passed across all packages, `@shadowroot/worker`, and `@shadowroot/web`.
+- `npm run lint` — passed (`eslint .`).
+- `npm run security:secrets` — passed (`0` secret findings).
+- `npm run test:unit` — passed (`8` files, `26/26` tests).
+- `npm run test:integration` against isolated live PostgreSQL 18.3 — passed (`3` files, `13/13` tests, including `5` new `website-enquiries` acceptance tests covering raw-body UTF-8/Unicode/whitespace HMAC, seconds vs milliseconds, `v1=` prefix, stale/bad signatures, header/body UUID match, all 4 categories, `tenantId` rejection, `>16 KiB` rejection, 24h retry, concurrent duplicates, `409` conflict, trigger-forced rollback on audit failure, tenant/RBAC/RLS isolation, and PII-free audit logs).
+- `npm run build` & `vercel deploy --target=preview --yes` — passed (`Route (app)` includes `/api/v1/intake/website-submissions`).
+
+## 6. Non-Secret Key Status & Remaining Blockers Before Live Smoke Test
+
+- **Key Version Label**: `not yet configured` (no shared intake secret provisioned unilaterally).
+- **Pending Owner / Joint Activation Items**:
+  1. Provision Storage S3 credentials (`STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`) in Supabase Storage S3 settings and add them to OS Preview server environment variables so `getServerDatabase()` / `loadWebServerEnv()` passes full server config validation on intake requests.
+  2. Bootstrap the active tenant and initial operator in Supabase and set server-only `WEBSITE_INTAKE_TENANT_ID` on the OS deployment.
+  3. Generate one shared 64-character hex signing key (`shadowroot.website-intake.v1`) and configure matching private server env vars on both deployments (`SHADOWROOT_WEBSITE_INTAKE_SECRET` + `SHADOWROOT_OS_BASE_URL` on `shadowroot-website`; `WEBSITE_INTAKE_SECRET` on OS), then redeploy/restart both and record a non-secret key version label (for example `v1-key-01`).
+  4. Disable or bypass Vercel SSO protection solely for server-to-server `POST /api/v1/intake/website-submissions` if testing against Preview (or wait for an unprotected OS staging/production custom origin after human approval and TLS Redis provisioning).
+  5. Complete `gh auth login` and `git push -u origin main` in the OS repo.
+  6. **Coordinated Smoke Test Window**: Pending owner confirmation once items 1–4 are configured on both sides.
