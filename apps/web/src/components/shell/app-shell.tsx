@@ -55,16 +55,16 @@ export const DASHBOARD_NAV_ITEMS: ReadonlyArray<NavItem> = [
   },
   {
     label: "Command Centre",
-    href: "/dashboard/modules/command-centre",
+    href: "/dashboard/command-centre",
     group: "Operations",
-    sprint1: false,
+    sprint1: true,
     icon: Activity,
   },
   {
     label: "Security Centre",
-    href: "/dashboard/modules/security-centre",
+    href: "/dashboard/security-centre",
     group: "Operations",
-    sprint1: false,
+    sprint1: true,
     icon: ShieldAlert,
   },
   {
@@ -90,16 +90,16 @@ export const DASHBOARD_NAV_ITEMS: ReadonlyArray<NavItem> = [
   },
   {
     label: "Projects",
-    href: "/dashboard/modules/projects",
+    href: "/dashboard/projects",
     group: "Workforce & Delivery",
-    sprint1: false,
+    sprint1: true,
     icon: FolderKanban,
   },
   {
     label: "Clients",
-    href: "/dashboard/modules/clients",
+    href: "/dashboard/clients",
     group: "Workforce & Delivery",
-    sprint1: false,
+    sprint1: true,
     icon: Briefcase,
   },
   {

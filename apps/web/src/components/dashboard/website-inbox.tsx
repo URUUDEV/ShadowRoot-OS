@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -29,6 +30,9 @@ export function WebsiteInbox({ enquiries }: { enquiries: Enquiry[] }) {
   const [filter, setFilter] = useState("ALL");
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [convertedProjectKey, setConvertedProjectKey] = useState<string | null>(
+    null
+  );
 
   async function update(id: string, status: string) {
     setBusy(id);
@@ -44,6 +48,34 @@ export function WebsiteInbox({ enquiries }: { enquiries: Enquiry[] }) {
       router.refresh();
     } catch {
       setMessage("Could not update. Check your access and try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function convertToProject(id: string) {
+    setBusy(id);
+    setMessage("");
+    setConvertedProjectKey(null);
+    try {
+      const response = await fetch(`/api/v1/website-enquiries/${id}/convert`, {
+        method: "POST",
+      });
+      const json = (await response.json()) as {
+        error?: string;
+        project?: { projectKey: string };
+      };
+      if (!response.ok) {
+        setMessage(json.error ?? "Could not convert enquiry to project.");
+        return;
+      }
+      setConvertedProjectKey(json.project?.projectKey ?? null);
+      setMessage(
+        `Converted enquiry into client & project ${json.project?.projectKey ?? ""}.`
+      );
+      router.refresh();
+    } catch {
+      setMessage("Could not convert enquiry. Check permissions and try again.");
     } finally {
       setBusy(null);
     }
@@ -76,7 +108,15 @@ export function WebsiteInbox({ enquiries }: { enquiries: Enquiry[] }) {
         </button>
       </div>
       <p role="status" aria-live="polite" className="text-xs text-[#00D9A0]">
-        {message}
+        {message}{" "}
+        {convertedProjectKey && (
+          <Link
+            href="/dashboard/projects"
+            className="ml-2 underline text-[#38BDF8] hover:text-[#38BDF8]/80"
+          >
+            Open Projects ({convertedProjectKey})
+          </Link>
+        )}
       </p>
       {enquiries
         .filter((e) => filter === "ALL" || e.status === filter)
@@ -122,20 +162,31 @@ export function WebsiteInbox({ enquiries }: { enquiries: Enquiry[] }) {
                     </div>
                   ))}
               </dl>
-              <label className="mt-5 block text-xs text-slate-300">
-                Review status{" "}
-                <select
-                  aria-label={`Status for ${e.reference}`}
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                <label className="text-xs text-slate-300">
+                  Review status{" "}
+                  <select
+                    aria-label={`Status for ${e.reference}`}
+                    disabled={busy === e.id}
+                    value={e.status}
+                    onChange={(event) => void update(e.id, event.target.value)}
+                    className="ml-2 rounded-lg border border-[#26313D] bg-[#080B10] p-2 text-xs text-[#E8EDF2]"
+                  >
+                    {statuses.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
                   disabled={busy === e.id}
-                  value={e.status}
-                  onChange={(event) => void update(e.id, event.target.value)}
-                  className="ml-2 rounded-lg border border-[#26313D] bg-[#080B10] p-2 text-xs text-[#E8EDF2]"
+                  onClick={() => void convertToProject(e.id)}
+                  className="rounded-lg bg-[#00D9A0] px-3 py-2 text-xs font-semibold text-[#080B10] transition-colors hover:bg-[#00D9A0]/90 disabled:opacity-50"
                 >
-                  {statuses.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </label>
+                  {busy === e.id ? "Working..." : "Convert to Client & Project"}
+                </button>
+              </div>
             </details>
           );
         })}

@@ -60,3 +60,79 @@ export class SlidingWindowRateLimiter {
     };
   }
 }
+
+export interface RedisRateLimitClient {
+  incr(key: string): Promise<number>;
+  pexpire(key: string, milliseconds: number): Promise<number>;
+  pttl(key: string): Promise<number>;
+}
+
+/**
+ * Distributed Redis-backed rate limiter with safe automatic fallback to
+ * in-memory SlidingWindowRateLimiter when Redis is transiently unreachable.
+ */
+export class RedisSlidingWindowRateLimiter {
+  private readonly fallback: SlidingWindowRateLimiter;
+  private readonly keyPrefix: string;
+  private readonly getRedis: () => RedisRateLimitClient | null;
+
+  constructor(options: {
+    getRedis: () => RedisRateLimitClient | null;
+    keyPrefix?: string;
+    maxFallbackKeys?: number;
+  }) {
+    this.getRedis = options.getRedis;
+    this.keyPrefix = options.keyPrefix ?? "shadowroot:ratelimit";
+    this.fallback = new SlidingWindowRateLimiter({
+      maxKeys: options.maxFallbackKeys ?? 5000,
+    });
+  }
+
+  async check(
+    key: string,
+    policy: RateLimitPolicy,
+    nowMs: number = Date.now()
+  ): Promise<RateLimitDecision> {
+    const redis = this.getRedis();
+    if (!redis) {
+      return this.fallback.check(key, policy, nowMs);
+    }
+
+    const bucket = Math.floor(nowMs / policy.windowMs);
+    const namespacedKey = `${this.keyPrefix}:${key}:${bucket}`;
+
+    try {
+      const count = await redis.incr(namespacedKey);
+      let ttlMs: number;
+      if (count === 1) {
+        await redis.pexpire(namespacedKey, policy.windowMs);
+        ttlMs = policy.windowMs;
+      } else {
+        ttlMs = await redis.pttl(namespacedKey);
+        if (ttlMs <= 0) {
+          await redis.pexpire(namespacedKey, policy.windowMs);
+          ttlMs = policy.windowMs;
+        }
+      }
+
+      const resetAtMs = nowMs + Math.max(1, ttlMs);
+      if (count > policy.maxRequests) {
+        return {
+          allowed: false,
+          limit: policy.maxRequests,
+          remaining: 0,
+          resetAtMs,
+        };
+      }
+
+      return {
+        allowed: true,
+        limit: policy.maxRequests,
+        remaining: Math.max(0, policy.maxRequests - count),
+        resetAtMs,
+      };
+    } catch {
+      return this.fallback.check(key, policy, nowMs);
+    }
+  }
+}

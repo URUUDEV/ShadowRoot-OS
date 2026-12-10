@@ -10,3 +10,6 @@ export * from "./modules/tasks/index.js";
 export * from "./modules/approvals/index.js";
 export * from "./modules/platform-boundaries.js";
 export * from "./modules/website-enquiries/index.js";
+export * from "./modules/clients/index.js";
+export * from "./modules/security-centre/index.js";
+export * from "./modules/workflows/index.js";

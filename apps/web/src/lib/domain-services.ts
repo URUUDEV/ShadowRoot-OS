@@ -5,13 +5,19 @@ import {
   listAgents,
   listApprovals,
   listAuditLogs,
+  listClients,
   listDepartments,
+  listEvidenceObjects,
+  listProjects,
   listRolesAndPermissions,
+  listSecurityEngagements,
+  listSecurityFindings,
   listTasks,
   listTenantMembers,
+  listWorkflowRuns,
   type ActorPrincipal,
 } from "@shadowroot/core";
-import { getServerServices } from "./server-services";
+import { getServerDatabase, getServerServices } from "./server-services";
 
 export async function loadDashboardOverviewData(actor: ActorPrincipal) {
   const { dbHandle } = getServerServices();
@@ -101,4 +107,47 @@ export async function loadAdministrationData(actor: ActorPrincipal) {
 
 export function getFutureBlueprintBySlug(slug: string) {
   return FUTURE_MODULE_BLUEPRINTS.find((b) => b.slug === slug) ?? null;
+}
+
+export async function loadClientsPageData(actor: ActorPrincipal) {
+  const { dbHandle } = getServerDatabase();
+  const [clients, projects] = await Promise.all([
+    listClients(dbHandle.db, actor),
+    listProjects(dbHandle.db, actor).catch(() => []),
+  ]);
+  return { clients, projects };
+}
+
+export async function loadProjectsPageData(actor: ActorPrincipal) {
+  const { dbHandle } = getServerDatabase();
+  const [projects, clients, departments] = await Promise.all([
+    listProjects(dbHandle.db, actor),
+    listClients(dbHandle.db, actor).catch(() => []),
+    listDepartments(dbHandle.db, actor).catch(() => []),
+  ]);
+  return { projects, clients, departments };
+}
+
+export async function loadSecurityCentrePageData(actor: ActorPrincipal) {
+  const { dbHandle } = getServerDatabase();
+  const [engagements, findings, evidence, clients, projects] = await Promise.all([
+    listSecurityEngagements(dbHandle.db, actor),
+    listSecurityFindings(dbHandle.db, actor),
+    listEvidenceObjects(dbHandle.db, actor).catch(() => []),
+    listClients(dbHandle.db, actor).catch(() => []),
+    listProjects(dbHandle.db, actor).catch(() => []),
+  ]);
+  return { engagements, findings, evidence, clients, projects };
+}
+
+export async function loadCommandCentrePageData(actor: ActorPrincipal) {
+  const { dbHandle } = getServerDatabase();
+  const [agents, workflowRuns, approvals, tasks, projects] = await Promise.all([
+    listAgents(dbHandle.db, actor),
+    listWorkflowRuns(dbHandle.db, actor),
+    listApprovals(dbHandle.db, actor).catch(() => []),
+    listTasks(dbHandle.db, actor).catch(() => []),
+    listProjects(dbHandle.db, actor).catch(() => []),
+  ]);
+  return { agents, workflowRuns, approvals, tasks, projects };
 }

@@ -43,6 +43,13 @@
       "when": 1796820434989,
       "tag": "0005_user_membership_lookup",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796906834989,
+      "tag": "0006_sprint2_modules",
+      "breakpoints": true
     }
   ]
 }

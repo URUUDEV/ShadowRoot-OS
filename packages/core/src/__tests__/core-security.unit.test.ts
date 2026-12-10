@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AgentToolPolicyEnforcer,
   ForbiddenError,
+  RedisSlidingWindowRateLimiter,
   SlidingWindowRateLimiter,
 } from "../index.js";
 
@@ -73,5 +74,60 @@ describe("@shadowroot/core security controls (unit)", () => {
         hasHumanApproval: true,
       })
     ).not.toThrow();
+  });
+
+  it("enforces distributed RedisSlidingWindowRateLimiter and falls back safely on Redis errors", async () => {
+    const counts = new Map<string, number>();
+    const fakeRedis = {
+      async incr(key: string) {
+        const next = (counts.get(key) ?? 0) + 1;
+        counts.set(key, next);
+        return next;
+      },
+      async pexpire() {
+        return 1;
+      },
+      async pttl() {
+        return 900;
+      },
+    };
+
+    const distributedLimiter = new RedisSlidingWindowRateLimiter({
+      getRedis: () => fakeRedis,
+      keyPrefix: "test-rl",
+    });
+
+    const policy = { windowMs: 1000, maxRequests: 2 };
+    const r1 = await distributedLimiter.check("actor-1:/api/v1/clients", policy, 1000);
+    const r2 = await distributedLimiter.check("actor-1:/api/v1/clients", policy, 1100);
+    const r3 = await distributedLimiter.check("actor-1:/api/v1/clients", policy, 1200);
+
+    expect(r1.allowed).toBe(true);
+    expect(r1.remaining).toBe(1);
+    expect(r2.allowed).toBe(true);
+    expect(r2.remaining).toBe(0);
+    expect(r3.allowed).toBe(false);
+
+    // Simulate transient Redis failure -> falls back cleanly to in-memory limiter
+    const failingLimiter = new RedisSlidingWindowRateLimiter({
+      getRedis: () => ({
+        async incr() {
+          throw new Error("Redis connection closed");
+        },
+        async pexpire() {
+          return 1;
+        },
+        async pttl() {
+          return 1000;
+        },
+      }),
+    });
+
+    const f1 = await failingLimiter.check("actor-2:/api/v1/projects", policy, 2000);
+    const f2 = await failingLimiter.check("actor-2:/api/v1/projects", policy, 2100);
+    const f3 = await failingLimiter.check("actor-2:/api/v1/projects", policy, 2200);
+    expect(f1.allowed).toBe(true);
+    expect(f2.allowed).toBe(true);
+    expect(f3.allowed).toBe(false);
   });
 });

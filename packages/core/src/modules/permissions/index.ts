@@ -47,6 +47,17 @@ export const ALL_PERMISSION_KEYS = [
   "approvals:read",
   "approvals:decide",
   "audit:read",
+  "clients:read",
+  "clients:write",
+  "projects:read",
+  "projects:write",
+  "security:read",
+  "security:write",
+  "security:evidence_read",
+  "security:evidence_write",
+  "workflows:read",
+  "workflows:dispatch",
+  "agents:runtime_toggle",
 ] as const;
 
 export type PermissionKey = (typeof ALL_PERMISSION_KEYS)[number];
@@ -56,6 +67,7 @@ export const MFA_REQUIRED_PERMISSIONS: ReadonlySet<PermissionKey> = new Set([
   "memberships:manage",
   "roles:manage",
   "agents:assign_permissions",
+  "agents:runtime_toggle",
   "approvals:decide",
 ]);
 
@@ -88,6 +100,17 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "approvals:read",
     "approvals:decide",
     "audit:read",
+    "clients:read",
+    "clients:write",
+    "projects:read",
+    "projects:write",
+    "security:read",
+    "security:write",
+    "security:evidence_read",
+    "security:evidence_write",
+    "workflows:read",
+    "workflows:dispatch",
+    "agents:runtime_toggle",
   ]),
   security_lead: new Set([
     "memberships:read",
@@ -98,12 +121,21 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "agents:configure",
     "agents:assign_permissions",
     "agents:evaluate",
+    "agents:runtime_toggle",
     "tasks:read",
     "tasks:write",
     "tasks:assign",
     "approvals:read",
     "approvals:decide",
     "audit:read",
+    "clients:read",
+    "projects:read",
+    "security:read",
+    "security:write",
+    "security:evidence_read",
+    "security:evidence_write",
+    "workflows:read",
+    "workflows:dispatch",
   ]),
   engineer: new Set([
     "departments:read",
@@ -116,6 +148,13 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "tasks:write",
     "tasks:assign",
     "approvals:read",
+    "clients:read",
+    "projects:read",
+    "projects:write",
+    "security:read",
+    "security:evidence_read",
+    "workflows:read",
+    "workflows:dispatch",
   ]),
   analyst: new Set([
     "departments:read",
@@ -125,8 +164,23 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "tasks:write",
     "approvals:read",
     "audit:read",
+    "clients:read",
+    "projects:read",
+    "security:read",
+    "security:write",
+    "security:evidence_read",
+    "workflows:read",
   ]),
-  viewer: new Set(["departments:read", "agents:read", "tasks:read", "approvals:read"]),
+  viewer: new Set([
+    "departments:read",
+    "agents:read",
+    "tasks:read",
+    "approvals:read",
+    "clients:read",
+    "projects:read",
+    "security:read",
+    "workflows:read",
+  ]),
 };
 
 export interface ActorPrincipal {
@@ -191,6 +245,7 @@ export async function authorizeAction(
   if (
     actor.actorType !== "user" &&
     (permissionKey === "agents:assign_permissions" ||
+      permissionKey === "agents:runtime_toggle" ||
       permissionKey === "roles:manage" ||
       permissionKey === "approvals:decide")
   ) {

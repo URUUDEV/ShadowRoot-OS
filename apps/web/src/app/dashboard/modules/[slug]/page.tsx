@@ -1,6 +1,13 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Badge, PageHeader, Panel } from "@/components/ui/primitives";
 import { getFutureBlueprintBySlug } from "@/lib/domain-services";
+
+const LIVE_SPRINT2_MODULES: Readonly<Record<string, string>> = {
+  "command-centre": "/dashboard/command-centre",
+  "security-centre": "/dashboard/security-centre",
+  projects: "/dashboard/projects",
+  clients: "/dashboard/clients",
+};
 
 export default async function FutureModuleSpecificationPage({
   params,
@@ -8,6 +15,10 @@ export default async function FutureModuleSpecificationPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  const liveRoute = LIVE_SPRINT2_MODULES[slug];
+  if (liveRoute) {
+    redirect(liveRoute);
+  }
   const blueprint = getFutureBlueprintBySlug(slug);
   if (!blueprint) {
     notFound();

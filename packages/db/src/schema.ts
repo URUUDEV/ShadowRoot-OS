@@ -578,3 +578,292 @@ export const websiteEnquiries = pgTable("website_enquiries", {
   uniqueIndex("website_enquiries_reference_uq").on(table.reference),
   index("website_enquiries_inbox_idx").on(table.tenantId, table.createdAt),
 ]);
+
+// -----------------------------------------------------------------------------
+// 8. Sprint 2: Clients, Projects, Security Centre & Workflow Runs
+// -----------------------------------------------------------------------------
+export const clients = pgTable(
+  "clients",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    clientCode: text("client_code").notNull(),
+    name: text("name").notNull(),
+    industry: text("industry"),
+    tier: text("tier", {
+      enum: ["ENTERPRISE", "GROWTH", "STANDARD", "ACADEMY"],
+    })
+      .notNull()
+      .default("ENTERPRISE"),
+    status: text("status", {
+      enum: ["PROSPECT", "ACTIVE", "PAUSED", "ARCHIVED"],
+    })
+      .notNull()
+      .default("ACTIVE"),
+    primaryContactName: text("primary_contact_name"),
+    primaryContactEmail: text("primary_contact_email"),
+    accountOwnerUserId: uuid("account_owner_user_id").references(
+      () => users.id,
+      { onDelete: "set null" }
+    ),
+    sourceEnquiryId: uuid("source_enquiry_id").references(
+      () => websiteEnquiries.id,
+      { onDelete: "set null" }
+    ),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("clients_tenant_code_uq").on(table.tenantId, table.clientCode),
+    index("clients_tenant_status_idx").on(table.tenantId, table.status),
+  ]
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    projectKey: text("project_key").notNull(),
+    clientId: uuid("client_id").references(() => clients.id, {
+      onDelete: "set null",
+    }),
+    departmentId: uuid("department_id").references(() => departments.id, {
+      onDelete: "set null",
+    }),
+    sourceEnquiryId: uuid("source_enquiry_id").references(
+      () => websiteEnquiries.id,
+      { onDelete: "set null" }
+    ),
+    name: text("name").notNull(),
+    description: text("description"),
+    serviceLine: text("service_line", {
+      enum: [
+        "ENGINEERING",
+        "CYBERSECURITY",
+        "AI_AUTOMATION",
+        "CLOUD_INFRASTRUCTURE",
+        "ACADEMY",
+        "ADVISORY",
+      ],
+    })
+      .notNull()
+      .default("ENGINEERING"),
+    status: text("status", {
+      enum: ["SCOPING", "ACTIVE", "AT_RISK", "ON_HOLD", "COMPLETED", "ARCHIVED"],
+    })
+      .notNull()
+      .default("SCOPING"),
+    priority: text("priority", {
+      enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+    })
+      .notNull()
+      .default("MEDIUM"),
+    leadUserId: uuid("lead_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    targetDate: timestamp("target_date", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("projects_tenant_key_uq").on(table.tenantId, table.projectKey),
+    index("projects_tenant_status_idx").on(table.tenantId, table.status),
+    index("projects_tenant_client_idx").on(table.tenantId, table.clientId),
+  ]
+);
+
+export const securityEngagements = pgTable(
+  "security_engagements",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    engagementCode: text("engagement_code").notNull(),
+    clientId: uuid("client_id").references(() => clients.id, {
+      onDelete: "set null",
+    }),
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    engagementType: text("engagement_type", {
+      enum: [
+        "PENTEST",
+        "RED_TEAM",
+        "SOC_MONITORING",
+        "INCIDENT_RESPONSE",
+        "APPSEC_REVIEW",
+        "CLOUD_AUDIT",
+      ],
+    })
+      .notNull()
+      .default("APPSEC_REVIEW"),
+    classification: text("classification", {
+      enum: ["INTERNAL", "CONFIDENTIAL", "CLIENT_SECURITY_EVIDENCE"],
+    })
+      .notNull()
+      .default("CLIENT_SECURITY_EVIDENCE"),
+    status: text("status", {
+      enum: ["SCOPING", "ACTIVE", "REMEDIATION", "CLOSED"],
+    })
+      .notNull()
+      .default("ACTIVE"),
+    leadUserId: uuid("lead_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    scopeSummary: text("scope_summary"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("security_engagements_tenant_code_uq").on(
+      table.tenantId,
+      table.engagementCode
+    ),
+    index("security_engagements_tenant_status_idx").on(
+      table.tenantId,
+      table.status
+    ),
+  ]
+);
+
+export const securityFindings = pgTable(
+  "security_findings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    engagementId: uuid("engagement_id")
+      .notNull()
+      .references(() => securityEngagements.id, { onDelete: "cascade" }),
+    findingCode: text("finding_code").notNull(),
+    title: text("title").notNull(),
+    severity: text("severity", {
+      enum: ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"],
+    }).notNull(),
+    status: text("status", {
+      enum: ["OPEN", "IN_REMEDIATION", "VERIFIED", "ACCEPTED_RISK", "CLOSED"],
+    })
+      .notNull()
+      .default("OPEN"),
+    affectedAsset: text("affected_asset"),
+    cvssScore: text("cvss_score"),
+    remediationGuidance: text("remediation_guidance"),
+    evidenceObjectId: uuid("evidence_object_id").references(
+      () => evidenceObjects.id,
+      { onDelete: "set null" }
+    ),
+    reportedByUserId: uuid("reported_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("security_findings_tenant_code_uq").on(
+      table.tenantId,
+      table.findingCode
+    ),
+    index("security_findings_tenant_eng_idx").on(
+      table.tenantId,
+      table.engagementId
+    ),
+    index("security_findings_tenant_sev_idx").on(table.tenantId, table.severity),
+  ]
+);
+
+export const workflowRuns = pgTable(
+  "workflow_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    correlationId: uuid("correlation_id").notNull(),
+    agentUuid: uuid("agent_uuid")
+      .notNull()
+      .references(() => agents.id, { onDelete: "restrict" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    requestedAction: text("requested_action").notNull(),
+    autonomyLevel: text("autonomy_level", {
+      enum: ["L1", "L2", "L3", "L4"],
+    }).notNull(),
+    dataClassification: text("data_classification", {
+      enum: [
+        "PUBLIC",
+        "INTERNAL",
+        "CONFIDENTIAL",
+        "CLIENT_SECURITY_EVIDENCE",
+        "RESTRICTED_PII",
+      ],
+    }).notNull(),
+    inputRef: text("input_ref").notNull(),
+    status: text("status", {
+      enum: [
+        "QUEUED",
+        "RUNNING",
+        "AWAITING_HUMAN_APPROVAL",
+        "COMPLETED",
+        "REJECTED",
+        "FAILED",
+      ],
+    })
+      .notNull()
+      .default("QUEUED"),
+    bullmqJobId: text("bullmq_job_id"),
+    approvalRequestId: uuid("approval_request_id").references(
+      () => approvalRequests.id,
+      { onDelete: "set null" }
+    ),
+    resultSummary: text("result_summary"),
+    errorMessage: text("error_message"),
+    initiatedByUserId: uuid("initiated_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("workflow_runs_tenant_corr_uq").on(
+      table.tenantId,
+      table.correlationId
+    ),
+    index("workflow_runs_tenant_status_idx").on(table.tenantId, table.status),
+    index("workflow_runs_tenant_agent_idx").on(table.tenantId, table.agentUuid),
+  ]
+);

@@ -20,9 +20,36 @@ interface ServerServicesContainer {
 
 let cachedServices: ServerServicesContainer | null = null;
 let databaseServices: { env: WebServerEnv; dbHandle: ManagedDbHandle } | null = null;
+let redisClient: IORedis | null = null;
+let redisInitAttempted = false;
+
 export function getServerDatabase() {
-  if (!databaseServices) { const env = loadWebServerEnv(); databaseServices = { env, dbHandle: createAppDbClient(env.DATABASE_URL, env.APP_ENV) }; }
+  if (!databaseServices) {
+    const env = loadWebServerEnv();
+    databaseServices = { env, dbHandle: createAppDbClient(env.DATABASE_URL, env.APP_ENV) };
+  }
   return databaseServices;
+}
+
+export function getServerRedis(): IORedis | null {
+  if (cachedServices) {
+    return cachedServices.redis;
+  }
+  if (redisInitAttempted) {
+    return redisClient;
+  }
+  redisInitAttempted = true;
+  try {
+    const { env } = getServerDatabase();
+    redisClient = createRedisClient({
+      redisUrl: env.REDIS_URL,
+      appEnv: env.APP_ENV,
+      role: "producer",
+    });
+    return redisClient;
+  } catch {
+    return null;
+  }
 }
 
 export function getServerServices(): ServerServicesContainer {
@@ -31,11 +58,15 @@ export function getServerServices(): ServerServicesContainer {
   }
 
   const { env, dbHandle } = getServerDatabase();
-  const redis = createRedisClient({
-    redisUrl: env.REDIS_URL,
-    appEnv: env.APP_ENV,
-    role: "producer",
-  });
+  const redis =
+    redisClient ??
+    createRedisClient({
+      redisUrl: env.REDIS_URL,
+      appEnv: env.APP_ENV,
+      role: "producer",
+    });
+  redisClient = redis;
+  redisInitAttempted = true;
   const agentQueue = createAgentOrchestrationQueue({
     connection: redis,
     appEnv: env.APP_ENV,

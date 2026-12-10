@@ -3,7 +3,7 @@ import { AuthenticationError } from "@shadowroot/auth/server";
 import {
   DomainError,
   RateLimitExceededError,
-  SlidingWindowRateLimiter,
+  RedisSlidingWindowRateLimiter,
   type ActorPrincipal,
 } from "@shadowroot/core";
 import { createLogger } from "@shadowroot/observability";
@@ -14,8 +14,13 @@ import {
   sessionToActorPrincipal,
   type AuthenticatedSession,
 } from "./auth-session";
+import { getServerRedis } from "./server-services";
 
-const apiLimiter = new SlidingWindowRateLimiter({ maxKeys: 5000 });
+const apiLimiter = new RedisSlidingWindowRateLimiter({
+  getRedis: () => getServerRedis(),
+  keyPrefix: "shadowroot:api-rl",
+  maxFallbackKeys: 5000,
+});
 const logger = createLogger("shadowroot-api");
 
 export function withApiHandler(
@@ -36,7 +41,7 @@ export function withApiHandler(
     try {
       const session = await resolveAuthenticatedSession();
 
-      const rateDecision = apiLimiter.check(
+      const rateDecision = await apiLimiter.check(
         `${session.userId}:${request.nextUrl.pathname}`,
         {
           windowMs: 60_000,
