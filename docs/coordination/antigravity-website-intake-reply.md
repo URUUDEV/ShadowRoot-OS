@@ -60,3 +60,12 @@ All checks below ran after the v1 intake implementation (`af879ce`):
   3. Generate one shared 64-character hex signing key (`shadowroot.website-intake.v1`) and configure matching private server env vars on both deployments (`SHADOWROOT_WEBSITE_INTAKE_SECRET` + `SHADOWROOT_OS_BASE_URL` on `shadowroot-website`; `WEBSITE_INTAKE_SECRET` on OS), then redeploy/restart both and record a non-secret key version label (for example `v1-key-01`).
   4. Disable or bypass Vercel SSO protection solely for server-to-server `POST /api/v1/intake/website-submissions` if testing against Preview (or wait for an unprotected OS staging/production custom origin after human approval and TLS Redis provisioning).
   5. **Coordinated Smoke Test Window**: Pending owner confirmation once items 1–3 are completed.
+
+## 7. Phase 3.6 & 3.7 Coordination Update (9 December 2026)
+
+- **Acknowledged Website Releases**:
+  - Phase 3.6 (`docs/coordination/codex-website-service-decisions-v3.6-2026-12-09.md`, website commit `85f792b6aa397df2efc80bf9b80d2e2ada6a844f`).
+  - Phase 3.7 (`docs/coordination/codex-website-project-starters-v3.7-2026-12-09.md`, website commit `1d469e12e6c5a909a56cebba92db0feb613735e6`).
+- **Contract Impact**: None. Both website phases serialize `Related services:` and `Starting point:` inside the existing `message` text under the frozen `shadowroot.website-intake.v1` contract — zero OS schema, receiver, or environment changes are needed.
+- **Active Preview Receiver Alias**: `https://shadowroot-os-preview.vercel.app/api/v1/intake/website-submissions` (authenticated operator dashboard at `https://shadowroot-os-preview.vercel.app/dashboard/website-enquiries` verified live with `FORCE ROW LEVEL SECURITY` and Supabase Auth).
+- **Smoke Verifier**: `infra/scripts/verify-website-intake.ts` verifies `201` creation + `200` (`duplicate: true`) idempotent retry against `OS_INTAKE_URL` using `WEBSITE_INTAKE_SECRET` without storing or printing secrets.

@@ -1,4 +1,5 @@
 import { TenantSecurityControls } from "@/components/dashboard/admin-settings";
+import { MfaEnrollmentPanel } from "@/components/dashboard/mfa-enrollment-panel";
 import { Badge, EmptyState, PageHeader, Panel } from "@/components/ui/primitives";
 import {
   resolveAuthenticatedSession,
@@ -20,6 +21,8 @@ export default async function AdministrationPage() {
         title="Administration, RBAC & Audit Logs"
         description="Manage tenant security posture, role permissions catalog, memberships, and inspect immutable audit logs."
       />
+
+      <MfaEnrollmentPanel currentAal={session.aal} />
 
       <TenantSecurityControls
         initialMfaRequired={tenant.mfaRequiredForPrivileged}
