@@ -171,6 +171,42 @@ export class S3PrivateObjectStorage implements PrivateObjectStorage {
     };
   }
 
+  async putEvidenceObject(params: {
+    tenantId: string;
+    evidenceId: string;
+    artifactName: string;
+    contentType: string;
+    body: Uint8Array | string;
+    sha256Base64?: string;
+  }): Promise<{ key: string; sizeBytes: number }> {
+    const key = this.buildTenantEvidenceKey({
+      tenantId: params.tenantId,
+      evidenceId: params.evidenceId,
+      artifactName: params.artifactName,
+    });
+    const bytes =
+      typeof params.body === "string"
+        ? Buffer.from(params.body, "utf8")
+        : params.body;
+
+    const input: PutObjectCommandInput = {
+      Bucket: this.bucket,
+      Key: key,
+      Body: bytes,
+      ContentType: params.contentType,
+      ...(params.sha256Base64 ? { ChecksumSHA256: params.sha256Base64 } : {}),
+      ServerSideEncryption: this.kmsKeyId ? "aws:kms" : "AES256",
+      ...(this.kmsKeyId ? { SSEKMSKeyId: this.kmsKeyId } : {}),
+      Metadata: {
+        classification: "client-security-evidence",
+        "tenant-id": params.tenantId,
+      },
+    };
+
+    await this.client.send(new PutObjectCommand(input));
+    return { key, sizeBytes: bytes.byteLength };
+  }
+
   async createPresignedDownloadUrl(params: {
     tenantId: string;
     key: string;

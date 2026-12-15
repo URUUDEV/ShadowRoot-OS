@@ -10,12 +10,14 @@ import {
   listEngineeringReleases,
   listEngineeringRepositories,
   listEvidenceObjects,
+  listGeneratedReports,
   listKnowledgeDocuments,
   listProjects,
   listRolesAndPermissions,
   listSecurityEngagements,
   listSecurityFindings,
   listTasks,
+  listTenantIntegrations,
   listTenantMembers,
   listWorkflowRuns,
   type ActorPrincipal,
@@ -174,4 +176,24 @@ export async function loadEngineeringPageData(actor: ActorPrincipal) {
     listProjects(dbHandle.db, actor).catch(() => []),
   ]);
   return { repositories, releases, departments, projects };
+}
+
+export async function loadReportsPageData(actor: ActorPrincipal) {
+  const { dbHandle } = getServerDatabase();
+  const [reports, tenant] = await Promise.all([
+    listGeneratedReports(dbHandle.db, actor),
+    getTenantOverview(dbHandle.db, actor),
+  ]);
+  return { reports, tenant };
+}
+
+export async function loadIntegrationsPageData(actor: ActorPrincipal) {
+  const { dbHandle } = getServerDatabase();
+  const [integrations, tenant] = await Promise.all([
+    listTenantIntegrations(dbHandle.db, actor, (envKey) =>
+      Boolean(process.env[envKey] && process.env[envKey]!.trim().length > 0)
+    ),
+    getTenantOverview(dbHandle.db, actor),
+  ]);
+  return { integrations, tenant };
 }

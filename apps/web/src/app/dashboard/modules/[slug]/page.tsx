@@ -9,6 +9,8 @@ const LIVE_SPRINT2_MODULES: Readonly<Record<string, string>> = {
   clients: "/dashboard/clients",
   engineering: "/dashboard/engineering",
   knowledge: "/dashboard/knowledge",
+  reports: "/dashboard/reports",
+  integrations: "/dashboard/integrations",
 };
 
 export default async function FutureModuleSpecificationPage({

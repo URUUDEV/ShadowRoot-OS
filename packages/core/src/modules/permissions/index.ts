@@ -63,6 +63,11 @@ export const ALL_PERMISSION_KEYS = [
   "engineering:read",
   "engineering:write",
   "engineering:release_deploy",
+  "reports:read",
+  "reports:generate",
+  "reports:export",
+  "integrations:read",
+  "integrations:manage",
 ] as const;
 
 export type PermissionKey = (typeof ALL_PERMISSION_KEYS)[number];
@@ -74,6 +79,7 @@ export const MFA_REQUIRED_PERMISSIONS: ReadonlySet<PermissionKey> = new Set([
   "agents:assign_permissions",
   "agents:runtime_toggle",
   "engineering:release_deploy",
+  "integrations:manage",
   "approvals:decide",
 ]);
 
@@ -122,6 +128,11 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "engineering:read",
     "engineering:write",
     "engineering:release_deploy",
+    "reports:read",
+    "reports:generate",
+    "reports:export",
+    "integrations:read",
+    "integrations:manage",
   ]),
   security_lead: new Set([
     "memberships:read",
@@ -151,6 +162,11 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "knowledge:write",
     "engineering:read",
     "engineering:release_deploy",
+    "reports:read",
+    "reports:generate",
+    "reports:export",
+    "integrations:read",
+    "integrations:manage",
   ]),
   engineer: new Set([
     "departments:read",
@@ -175,6 +191,9 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "engineering:read",
     "engineering:write",
     "engineering:release_deploy",
+    "reports:read",
+    "reports:generate",
+    "integrations:read",
   ]),
   analyst: new Set([
     "departments:read",
@@ -193,6 +212,10 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "knowledge:read",
     "knowledge:write",
     "engineering:read",
+    "reports:read",
+    "reports:generate",
+    "reports:export",
+    "integrations:read",
   ]),
   viewer: new Set([
     "departments:read",
@@ -205,6 +228,8 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "workflows:read",
     "knowledge:read",
     "engineering:read",
+    "reports:read",
+    "integrations:read",
   ]),
 };
 
@@ -272,6 +297,7 @@ export async function authorizeAction(
     (permissionKey === "agents:assign_permissions" ||
       permissionKey === "agents:runtime_toggle" ||
       permissionKey === "engineering:release_deploy" ||
+      permissionKey === "integrations:manage" ||
       permissionKey === "roles:manage" ||
       permissionKey === "approvals:decide")
   ) {

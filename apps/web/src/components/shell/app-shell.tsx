@@ -118,9 +118,9 @@ export const DASHBOARD_NAV_ITEMS: ReadonlyArray<NavItem> = [
   },
   {
     label: "Reports",
-    href: "/dashboard/modules/reports",
+    href: "/dashboard/reports",
     group: "Platform & Governance",
-    sprint1: false,
+    sprint1: true,
     icon: FileBarChart,
   },
   {
@@ -132,9 +132,9 @@ export const DASHBOARD_NAV_ITEMS: ReadonlyArray<NavItem> = [
   },
   {
     label: "Integrations",
-    href: "/dashboard/modules/integrations",
+    href: "/dashboard/integrations",
     group: "Platform & Governance",
-    sprint1: false,
+    sprint1: true,
     icon: Plug,
   },
   {

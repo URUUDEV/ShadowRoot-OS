@@ -1077,3 +1077,118 @@ export const engineeringReleases = pgTable(
     index("eng_releases_initiator_idx").on(table.initiatedByUserId),
   ]
 );
+
+// -----------------------------------------------------------------------------
+// 10. Sprint 4: Immutable Posture Reports & Governed Tenant Integrations
+// -----------------------------------------------------------------------------
+export const generatedReports = pgTable(
+  "generated_reports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    reportCode: text("report_code").notNull(),
+    title: text("title").notNull(),
+    reportType: text("report_type", {
+      enum: [
+        "EXECUTIVE_POSTURE",
+        "SECURITY_COMPLIANCE",
+        "AI_WORKFORCE_EVALUATION",
+        "ENGINEERING_DELIVERY",
+      ],
+    }).notNull(),
+    classification: text("classification", {
+      enum: ["INTERNAL", "CONFIDENTIAL", "CLIENT_SECURITY_EVIDENCE"],
+    })
+      .notNull()
+      .default("CONFIDENTIAL"),
+    metricsSnapshot: jsonb("metrics_snapshot")
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    markdownBody: text("markdown_body").notNull(),
+    sha256Checksum: text("sha256_checksum").notNull(),
+    evidenceObjectId: uuid("evidence_object_id").references(
+      () => evidenceObjects.id,
+      { onDelete: "set null" }
+    ),
+    generatedByUserId: uuid("generated_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("generated_reports_tenant_code_uq").on(
+      table.tenantId,
+      table.reportCode
+    ),
+    index("generated_reports_tenant_type_idx").on(
+      table.tenantId,
+      table.reportType
+    ),
+    index("generated_reports_evidence_idx").on(table.evidenceObjectId),
+    index("generated_reports_user_idx").on(table.generatedByUserId),
+  ]
+);
+
+export const tenantIntegrations = pgTable(
+  "tenant_integrations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    integrationKey: text("integration_key").notNull(),
+    name: text("name").notNull(),
+    category: text("category", {
+      enum: [
+        "WEBSITE_INTAKE",
+        "AI_MODEL_GATEWAY",
+        "SOURCE_CONTROL",
+        "SIEM_TELEMETRY",
+        "CLOUD_POSTURE",
+        "OBJECT_STORAGE",
+      ],
+    }).notNull(),
+    provider: text("provider").notNull(),
+    endpointUrl: text("endpoint_url"),
+    secretEnvKey: text("secret_env_key"),
+    keyVersionLabel: text("key_version_label"),
+    zeroDataRetention: boolean("zero_data_retention").notNull().default(false),
+    allowSecurityEvidence: boolean("allow_security_evidence")
+      .notNull()
+      .default(false),
+    status: text("status", {
+      enum: ["ACTIVE", "CONFIGURED", "DISABLED", "DEGRADED"],
+    })
+      .notNull()
+      .default("CONFIGURED"),
+    configMetadata: jsonb("config_metadata")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
+    configuredByUserId: uuid("configured_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("tenant_integrations_tenant_key_uq").on(
+      table.tenantId,
+      table.integrationKey
+    ),
+    index("tenant_integrations_tenant_cat_idx").on(
+      table.tenantId,
+      table.category
+    ),
+    index("tenant_integrations_user_idx").on(table.configuredByUserId),
+  ]
+);

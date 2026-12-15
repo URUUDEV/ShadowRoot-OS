@@ -37,6 +37,15 @@ export interface PrivateObjectStorage {
     ttlSeconds?: number;
   }): Promise<PresignedUrlResult>;
 
+  putEvidenceObject(params: {
+    tenantId: string;
+    evidenceId: string;
+    artifactName: string;
+    contentType: string;
+    body: Uint8Array | string;
+    sha256Base64?: string;
+  }): Promise<{ key: string; sizeBytes: number }>;
+
   createPresignedDownloadUrl(params: {
     tenantId: string;
     key: string;

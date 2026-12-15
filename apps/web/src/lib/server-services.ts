@@ -20,6 +20,7 @@ interface ServerServicesContainer {
 
 let cachedServices: ServerServicesContainer | null = null;
 let databaseServices: { env: WebServerEnv; dbHandle: ManagedDbHandle } | null = null;
+let storageClient: S3PrivateObjectStorage | null = null;
 let redisClient: IORedis | null = null;
 let redisInitAttempted = false;
 
@@ -29,6 +30,32 @@ export function getServerDatabase() {
     databaseServices = { env, dbHandle: createAppDbClient(env.DATABASE_URL, env.APP_ENV) };
   }
   return databaseServices;
+}
+
+export function getServerStorage(): S3PrivateObjectStorage | undefined {
+  if (cachedServices) {
+    return cachedServices.storage;
+  }
+  if (storageClient) {
+    return storageClient;
+  }
+  try {
+    const { env } = getServerDatabase();
+    storageClient = new S3PrivateObjectStorage({
+      appEnv: env.APP_ENV,
+      endpoint: env.STORAGE_ENDPOINT,
+      region: env.STORAGE_REGION,
+      bucket: env.STORAGE_BUCKET,
+      accessKeyId: env.STORAGE_ACCESS_KEY_ID,
+      secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY,
+      forcePathStyle: env.STORAGE_FORCE_PATH_STYLE,
+      defaultPresignTtlSeconds: env.STORAGE_PRESIGN_TTL_SECONDS,
+      kmsKeyId: env.STORAGE_KMS_KEY_ID,
+    });
+    return storageClient;
+  } catch {
+    return undefined;
+  }
 }
 
 export function getServerRedis(): IORedis | null {

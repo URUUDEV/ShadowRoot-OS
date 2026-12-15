@@ -57,6 +57,13 @@
       "when": 1796993234989,
       "tag": "0007_sprint3_knowledge_and_engineering",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797079634989,
+      "tag": "0008_sprint4_reports_and_integrations",
+      "breakpoints": true
     }
   ]
 }
