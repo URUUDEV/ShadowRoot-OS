@@ -7,7 +7,10 @@ import {
   listAuditLogs,
   listClients,
   listDepartments,
+  listEngineeringReleases,
+  listEngineeringRepositories,
   listEvidenceObjects,
+  listKnowledgeDocuments,
   listProjects,
   listRolesAndPermissions,
   listSecurityEngagements,
@@ -150,4 +153,25 @@ export async function loadCommandCentrePageData(actor: ActorPrincipal) {
     listProjects(dbHandle.db, actor).catch(() => []),
   ]);
   return { agents, workflowRuns, approvals, tasks, projects };
+}
+
+export async function loadKnowledgePageData(actor: ActorPrincipal) {
+  const { dbHandle } = getServerDatabase();
+  const [documents, departments, projects] = await Promise.all([
+    listKnowledgeDocuments(dbHandle.db, actor),
+    listDepartments(dbHandle.db, actor).catch(() => []),
+    listProjects(dbHandle.db, actor).catch(() => []),
+  ]);
+  return { documents, departments, projects };
+}
+
+export async function loadEngineeringPageData(actor: ActorPrincipal) {
+  const { dbHandle } = getServerDatabase();
+  const [repositories, releases, departments, projects] = await Promise.all([
+    listEngineeringRepositories(dbHandle.db, actor),
+    listEngineeringReleases(dbHandle.db, actor),
+    listDepartments(dbHandle.db, actor).catch(() => []),
+    listProjects(dbHandle.db, actor).catch(() => []),
+  ]);
+  return { repositories, releases, departments, projects };
 }

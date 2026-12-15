@@ -104,16 +104,16 @@ export const DASHBOARD_NAV_ITEMS: ReadonlyArray<NavItem> = [
   },
   {
     label: "Engineering",
-    href: "/dashboard/modules/engineering",
+    href: "/dashboard/engineering",
     group: "Workforce & Delivery",
-    sprint1: false,
+    sprint1: true,
     icon: Code2,
   },
   {
     label: "Knowledge",
-    href: "/dashboard/modules/knowledge",
+    href: "/dashboard/knowledge",
     group: "Platform & Governance",
-    sprint1: false,
+    sprint1: true,
     icon: BookOpen,
   },
   {

@@ -58,6 +58,11 @@ export const ALL_PERMISSION_KEYS = [
   "workflows:read",
   "workflows:dispatch",
   "agents:runtime_toggle",
+  "knowledge:read",
+  "knowledge:write",
+  "engineering:read",
+  "engineering:write",
+  "engineering:release_deploy",
 ] as const;
 
 export type PermissionKey = (typeof ALL_PERMISSION_KEYS)[number];
@@ -68,6 +73,7 @@ export const MFA_REQUIRED_PERMISSIONS: ReadonlySet<PermissionKey> = new Set([
   "roles:manage",
   "agents:assign_permissions",
   "agents:runtime_toggle",
+  "engineering:release_deploy",
   "approvals:decide",
 ]);
 
@@ -111,6 +117,11 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "workflows:read",
     "workflows:dispatch",
     "agents:runtime_toggle",
+    "knowledge:read",
+    "knowledge:write",
+    "engineering:read",
+    "engineering:write",
+    "engineering:release_deploy",
   ]),
   security_lead: new Set([
     "memberships:read",
@@ -136,6 +147,10 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "security:evidence_write",
     "workflows:read",
     "workflows:dispatch",
+    "knowledge:read",
+    "knowledge:write",
+    "engineering:read",
+    "engineering:release_deploy",
   ]),
   engineer: new Set([
     "departments:read",
@@ -155,6 +170,11 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "security:evidence_read",
     "workflows:read",
     "workflows:dispatch",
+    "knowledge:read",
+    "knowledge:write",
+    "engineering:read",
+    "engineering:write",
+    "engineering:release_deploy",
   ]),
   analyst: new Set([
     "departments:read",
@@ -170,6 +190,9 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "security:write",
     "security:evidence_read",
     "workflows:read",
+    "knowledge:read",
+    "knowledge:write",
+    "engineering:read",
   ]),
   viewer: new Set([
     "departments:read",
@@ -180,6 +203,8 @@ const BUILTIN_ROLE_PERMISSIONS: Record<MembershipRole, ReadonlySet<PermissionKey
     "projects:read",
     "security:read",
     "workflows:read",
+    "knowledge:read",
+    "engineering:read",
   ]),
 };
 
@@ -246,6 +271,7 @@ export async function authorizeAction(
     actor.actorType !== "user" &&
     (permissionKey === "agents:assign_permissions" ||
       permissionKey === "agents:runtime_toggle" ||
+      permissionKey === "engineering:release_deploy" ||
       permissionKey === "roles:manage" ||
       permissionKey === "approvals:decide")
   ) {

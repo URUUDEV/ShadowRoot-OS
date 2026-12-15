@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -865,5 +866,214 @@ export const workflowRuns = pgTable(
     ),
     index("workflow_runs_tenant_status_idx").on(table.tenantId, table.status),
     index("workflow_runs_tenant_agent_idx").on(table.tenantId, table.agentUuid),
+  ]
+);
+
+// -----------------------------------------------------------------------------
+// 9. Sprint 3: Knowledge Base (pgvector RAG & Runbooks) & Engineering SDLC
+// -----------------------------------------------------------------------------
+export const knowledgeDocuments = pgTable(
+  "knowledge_documents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    docCode: text("doc_code").notNull(),
+    title: text("title").notNull(),
+    category: text("category", {
+      enum: ["RUNBOOK", "ARCHITECTURE", "PLAYBOOK", "POLICY", "POSTMORTEM"],
+    })
+      .notNull()
+      .default("RUNBOOK"),
+    classification: text("classification", {
+      enum: ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "CLIENT_SECURITY_EVIDENCE"],
+    })
+      .notNull()
+      .default("INTERNAL"),
+    status: text("status", {
+      enum: ["DRAFT", "VERIFIED", "ARCHIVED"],
+    })
+      .notNull()
+      .default("VERIFIED"),
+    departmentId: uuid("department_id").references(() => departments.id, {
+      onDelete: "set null",
+    }),
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    tags: text("tags").array().notNull().default([]),
+    summary: text("summary"),
+    redactedBody: text("redacted_body").notNull(),
+    chunkCount: integer("chunk_count").notNull().default(0),
+    redactionApplied: boolean("redaction_applied").notNull().default(false),
+    authorUserId: uuid("author_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_docs_tenant_code_uq").on(
+      table.tenantId,
+      table.docCode
+    ),
+    index("knowledge_docs_tenant_cat_idx").on(table.tenantId, table.category),
+    index("knowledge_docs_dept_idx").on(table.departmentId),
+    index("knowledge_docs_project_idx").on(table.projectId),
+    index("knowledge_docs_author_idx").on(table.authorUserId),
+  ]
+);
+
+export const knowledgeChunks = pgTable(
+  "knowledge_chunks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => knowledgeDocuments.id, { onDelete: "cascade" }),
+    chunkIndex: integer("chunk_index").notNull(),
+    content: text("content").notNull(),
+    tokenEstimate: integer("token_estimate").notNull(),
+    embedding: real("embedding").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_chunks_doc_idx_uq").on(
+      table.documentId,
+      table.chunkIndex
+    ),
+    index("knowledge_chunks_tenant_doc_idx").on(
+      table.tenantId,
+      table.documentId
+    ),
+  ]
+);
+
+export const engineeringRepositories = pgTable(
+  "engineering_repositories",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    repoCode: text("repo_code").notNull(),
+    name: text("name").notNull(),
+    repoUrl: text("repo_url").notNull(),
+    defaultBranch: text("default_branch").notNull().default("main"),
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    departmentId: uuid("department_id").references(() => departments.id, {
+      onDelete: "set null",
+    }),
+    tier: text("tier", {
+      enum: [
+        "CORE_PLATFORM",
+        "CLIENT_DELIVERY",
+        "SECURITY_TOOLING",
+        "INFRASTRUCTURE",
+      ],
+    })
+      .notNull()
+      .default("CORE_PLATFORM"),
+    ciStatus: text("ci_status", {
+      enum: ["PASSING", "FAILING", "DEGRADED", "PENDING"],
+    })
+      .notNull()
+      .default("PASSING"),
+    securityGateStatus: text("security_gate_status", {
+      enum: ["VERIFIED", "REVIEW_REQUIRED", "BLOCKED"],
+    })
+      .notNull()
+      .default("VERIFIED"),
+    protectedProdBranch: boolean("protected_prod_branch")
+      .notNull()
+      .default(true),
+    lastCommitSha: text("last_commit_sha"),
+    leadUserId: uuid("lead_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("eng_repos_tenant_code_uq").on(table.tenantId, table.repoCode),
+    index("eng_repos_tenant_ci_idx").on(table.tenantId, table.ciStatus),
+    index("eng_repos_project_idx").on(table.projectId),
+    index("eng_repos_dept_idx").on(table.departmentId),
+    index("eng_repos_lead_idx").on(table.leadUserId),
+  ]
+);
+
+export const engineeringReleases = pgTable(
+  "engineering_releases",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    repositoryId: uuid("repository_id")
+      .notNull()
+      .references(() => engineeringRepositories.id, { onDelete: "cascade" }),
+    releaseTag: text("release_tag").notNull(),
+    targetEnvironment: text("target_environment", {
+      enum: ["DEVELOPMENT", "STAGING", "PRODUCTION"],
+    }).notNull(),
+    commitSha: text("commit_sha").notNull(),
+    status: text("status", {
+      enum: [
+        "DRAFT",
+        "VERIFYING",
+        "AWAITING_APPROVAL",
+        "APPROVED",
+        "DEPLOYED",
+        "ROLLED_BACK",
+      ],
+    })
+      .notNull()
+      .default("VERIFYING"),
+    checksPassed: boolean("checks_passed").notNull().default(true),
+    secretScanPassed: boolean("secret_scan_passed").notNull().default(true),
+    approvalRequestId: uuid("approval_request_id").references(
+      () => approvalRequests.id,
+      { onDelete: "set null" }
+    ),
+    summary: text("summary").notNull(),
+    initiatedByUserId: uuid("initiated_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    deployedAt: timestamp("deployed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("eng_releases_repo_tag_uq").on(
+      table.repositoryId,
+      table.releaseTag
+    ),
+    index("eng_releases_tenant_env_idx").on(
+      table.tenantId,
+      table.targetEnvironment
+    ),
+    index("eng_releases_approval_idx").on(table.approvalRequestId),
+    index("eng_releases_initiator_idx").on(table.initiatedByUserId),
   ]
 );

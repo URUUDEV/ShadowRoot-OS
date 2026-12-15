@@ -13,3 +13,5 @@ export * from "./modules/website-enquiries/index.js";
 export * from "./modules/clients/index.js";
 export * from "./modules/security-centre/index.js";
 export * from "./modules/workflows/index.js";
+export * from "./modules/knowledge/index.js";
+export * from "./modules/engineering/index.js";
