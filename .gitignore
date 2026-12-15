@@ -14,14 +14,12 @@ coverage/
 
 # Local environment files (NEVER commit credentials)
 .env
-.env.local
-.env.*.local
-.env.development
-.env.staging
-.env.production
+.env.*
+.env*
 
 # Explicitly keep sanitized templates
 !.env.example
+!.env.worker.example
 !.env.development.example
 !.env.staging.example
 !.env.production.example
@@ -33,10 +31,8 @@ coverage/
 *.key
 *.crt
 .vercel/
+.vercel
 .DS_Store
 Thumbs.db
 *.log
 npm-debug.log*
-
-.vercel
-.env*

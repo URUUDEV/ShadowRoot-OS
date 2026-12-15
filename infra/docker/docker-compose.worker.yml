@@ -1,0 +1,30 @@
+# ==============================================================================
+# Shadowroot OS — Option A Standalone Self-Hosted Worker (Zero Cloud Compute Cost)
+# Connects outbound to Managed Supabase Pooler (shadowroot_worker) + Redis Cloud.
+# Usage:
+#   docker compose -f infra/docker/docker-compose.worker.yml up -d --build
+# ==============================================================================
+services:
+  shadowroot-worker:
+    build:
+      context: ../..
+      dockerfile: apps/worker/Dockerfile
+    container_name: shadowroot-selfhosted-worker
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+      - path: ../../.env.worker.local
+        required: false
+    environment:
+      WORKER_HEALTH_HOST: "127.0.0.1"
+      WORKER_HEALTH_PORT: "8081"
+    ports:
+      - "127.0.0.1:8081:8081"
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"

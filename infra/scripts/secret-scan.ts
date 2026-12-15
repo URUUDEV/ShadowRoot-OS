@@ -18,6 +18,7 @@ const IGNORED_FILES = new Set(["package-lock.json"]);
 
 const ALLOWED_ENV_FILES = new Set([
   ".env.example",
+  ".env.worker.example",
   ".env.development.example",
   ".env.staging.example",
   ".env.production.example",

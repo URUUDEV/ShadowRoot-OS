@@ -23,7 +23,9 @@
     "db:migrate": "npm run db:migrate --workspace=@shadowroot/db",
     "security:secrets": "tsx infra/scripts/secret-scan.ts",
     "infra:validate": "tsx infra/scripts/validate-deployment.ts",
-    "infra:bootstrap-tenant": "tsx infra/scripts/bootstrap-tenant.ts"
+    "infra:bootstrap-tenant": "tsx infra/scripts/bootstrap-tenant.ts",
+    "worker:verify": "tsx infra/scripts/verify-worker-runtime.ts",
+    "worker:start": "npm run build:packages && npm run build --workspace=@shadowroot/worker && tsx infra/scripts/run-local-worker.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

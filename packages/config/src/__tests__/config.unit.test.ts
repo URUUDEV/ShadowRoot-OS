@@ -122,4 +122,28 @@ describe("@shadowroot/config security invariants", () => {
       loadWebServerEnv(makeBaseEnv({ WEBSITE_INTAKE_TENANT_ID: "not-a-uuid" }))
     ).toThrow(SecurityConfigurationError);
   });
+
+  it("supports Supabase Supavisor pooler usernames (<role>.<project_ref>) and optional worker S3 keys", () => {
+    const workerCfg = loadWorkerEnv(
+      makeBaseEnv({
+        DATABASE_URL:
+          "postgresql://shadowroot_app.projref123:pass@aws-1-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require",
+        WORKER_DATABASE_URL:
+          "postgresql://shadowroot_worker.projref123:pass@aws-1-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require",
+        STORAGE_ACCESS_KEY_ID: undefined,
+        STORAGE_SECRET_ACCESS_KEY: undefined,
+      })
+    );
+    expect(workerCfg.STORAGE_ACCESS_KEY_ID).toBeUndefined();
+
+    // Still rejects shadowroot_app.<project_ref> when passed as WORKER_DATABASE_URL
+    expect(() =>
+      loadWorkerEnv(
+        makeBaseEnv({
+          WORKER_DATABASE_URL:
+            "postgresql://shadowroot_app.projref123:pass@aws-1-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require",
+        })
+      )
+    ).toThrow(SecurityConfigurationError);
+  });
 });

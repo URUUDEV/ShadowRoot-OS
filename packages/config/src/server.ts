@@ -76,6 +76,20 @@ export const WebServerEnvSchema = z
   .merge(StorageBaseSchema)
   .merge(OtelBaseSchema);
 
+const WorkerStorageOptionalSchema = z.object({
+  STORAGE_ENDPOINT: z.string().url().optional(),
+  STORAGE_REGION: z.string().min(2).optional(),
+  STORAGE_BUCKET: z.string().min(3).optional(),
+  STORAGE_ACCESS_KEY_ID: z.string().min(3).optional(),
+  STORAGE_SECRET_ACCESS_KEY: z.string().min(8).optional(),
+  STORAGE_FORCE_PATH_STYLE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  STORAGE_PRESIGN_TTL_SECONDS: z.coerce.number().int().min(30).max(900).default(300),
+  STORAGE_KMS_KEY_ID: z.string().optional(),
+});
+
 export const WorkerEnvSchema = z
   .object({
     APP_ENV: AppEnvSchema,
@@ -95,7 +109,7 @@ export const WorkerEnvSchema = z
     WORKER_HEALTH_HOST: z.string().default("127.0.0.1"),
     WORKER_HEALTH_PORT: z.coerce.number().int().min(1024).max(65535).default(8081),
   })
-  .merge(StorageBaseSchema)
+  .merge(WorkerStorageOptionalSchema)
   .merge(OtelBaseSchema);
 
 export const MigratorEnvSchema = z.object({
@@ -108,9 +122,11 @@ export type WebServerEnv = z.infer<typeof WebServerEnvSchema>;
 export type WorkerEnv = z.infer<typeof WorkerEnvSchema>;
 export type MigratorEnv = z.infer<typeof MigratorEnvSchema>;
 
-function extractDbUsername(dsn: string): string {
+function extractDbRoleName(dsn: string): string {
   const parsed = new URL(dsn);
-  return decodeURIComponent(parsed.username);
+  const rawUser = decodeURIComponent(parsed.username);
+  // Normalize Supabase Supavisor pooler usernames ("<role>.<project_ref>") to "<role>"
+  return rawUser.split(".")[0] ?? rawUser;
 }
 
 function hasProdMarker(value: string): boolean {
@@ -228,14 +244,14 @@ export function loadWorkerEnv(
   }
   const data = parsed.data;
 
-  const workerUser = extractDbUsername(data.WORKER_DATABASE_URL);
+  const workerUser = extractDbRoleName(data.WORKER_DATABASE_URL);
   if (workerUser !== "shadowroot_worker" && data.APP_ENV !== "development") {
     throw new SecurityConfigurationError(
       `Worker must connect using the dedicated shadowroot_worker role in ${data.APP_ENV} (got "${workerUser}").`
     );
   }
   if (data.DATABASE_URL) {
-    const appUser = extractDbUsername(data.DATABASE_URL);
+    const appUser = extractDbRoleName(data.DATABASE_URL);
     if (appUser === workerUser) {
       throw new SecurityConfigurationError(
         `Application and worker database identities must be separate (both configured as "${workerUser}").`
@@ -243,21 +259,34 @@ export function loadWorkerEnv(
     }
   }
 
+  const httpsUrls: Array<{ name: string; url: string }> = [
+    { name: "OTEL_EXPORTER_OTLP_ENDPOINT", url: data.OTEL_EXPORTER_OTLP_ENDPOINT },
+  ];
+  const allUrlsToCheckForProdLeak: Array<{ name: string; url: string }> = [
+    { name: "WORKER_DATABASE_URL", url: data.WORKER_DATABASE_URL },
+    { name: "REDIS_URL", url: data.REDIS_URL },
+  ];
+  if (data.STORAGE_ENDPOINT) {
+    httpsUrls.push({ name: "STORAGE_ENDPOINT", url: data.STORAGE_ENDPOINT });
+    allUrlsToCheckForProdLeak.push({
+      name: "STORAGE_ENDPOINT",
+      url: data.STORAGE_ENDPOINT,
+    });
+  }
+  if (data.STORAGE_BUCKET) {
+    allUrlsToCheckForProdLeak.push({
+      name: "STORAGE_BUCKET",
+      url: data.STORAGE_BUCKET,
+    });
+  }
+
   assertTlsAndIsolation({
     appEnv: data.APP_ENV,
     vercelEnv: data.VERCEL_ENV,
     postgresUrls: [data.WORKER_DATABASE_URL],
     redisUrl: data.REDIS_URL,
-    httpsUrls: [
-      { name: "STORAGE_ENDPOINT", url: data.STORAGE_ENDPOINT },
-      { name: "OTEL_EXPORTER_OTLP_ENDPOINT", url: data.OTEL_EXPORTER_OTLP_ENDPOINT },
-    ],
-    allUrlsToCheckForProdLeak: [
-      { name: "WORKER_DATABASE_URL", url: data.WORKER_DATABASE_URL },
-      { name: "REDIS_URL", url: data.REDIS_URL },
-      { name: "STORAGE_ENDPOINT", url: data.STORAGE_ENDPOINT },
-      { name: "STORAGE_BUCKET", url: data.STORAGE_BUCKET },
-    ],
+    httpsUrls,
+    allUrlsToCheckForProdLeak,
   });
 
   return data;
