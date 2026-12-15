@@ -25,7 +25,12 @@
     "infra:validate": "tsx infra/scripts/validate-deployment.ts",
     "infra:bootstrap-tenant": "tsx infra/scripts/bootstrap-tenant.ts",
     "worker:verify": "tsx infra/scripts/verify-worker-runtime.ts",
-    "worker:start": "npm run build:packages && npm run build --workspace=@shadowroot/worker && tsx infra/scripts/run-local-worker.ts"
+    "worker:start": "npm run build:packages && npm run build --workspace=@shadowroot/worker && tsx infra/scripts/run-local-worker.ts",
+    "worker:docker:build": "tsx infra/scripts/docker-worker.ts build",
+    "worker:docker:up": "tsx infra/scripts/docker-worker.ts up",
+    "worker:docker:down": "tsx infra/scripts/docker-worker.ts down",
+    "worker:docker:logs": "tsx infra/scripts/docker-worker.ts logs",
+    "worker:docker:ps": "tsx infra/scripts/docker-worker.ts ps"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

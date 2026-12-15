@@ -1,0 +1,23 @@
+# Never send secrets, git history, or host build caches to Docker build context
+.git
+.gitignore
+.env
+.env.*
+.env*
+node_modules
+**/node_modules
+**/dist
+.next
+apps/web/.next
+.vercel
+.turbo
+coverage
+.tmp
+.tmp*
+*.log
+*.pem
+*.key
+*.crt
+docs
+CODEX_WEBSITE_HANDOFF.md
+**/__tests__
