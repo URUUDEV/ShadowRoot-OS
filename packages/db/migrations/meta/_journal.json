@@ -64,6 +64,13 @@
       "when": 1797079634989,
       "tag": "0008_sprint4_reports_and_integrations",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797166034989,
+      "tag": "0009_phase2_worker_tool_policy_grants",
+      "breakpoints": true
     }
   ]
 }

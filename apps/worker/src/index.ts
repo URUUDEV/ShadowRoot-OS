@@ -1,7 +1,7 @@
 import http from "node:http";
 import {
   CentralModelGateway,
-  type ModelProviderAdapter,
+  buildModelProvidersFromEnv,
 } from "@shadowroot/ai-gateway";
 import { loadWorkerEnv } from "@shadowroot/config";
 import { createWorkerDbClient } from "@shadowroot/db";
@@ -17,23 +17,6 @@ import {
 } from "@shadowroot/queue";
 import { Worker } from "bullmq";
 import { createAgentTaskProcessor } from "./processors/agent-task.processor.js";
-
-function createBootstrapModelProviders(): ModelProviderAdapter[] {
-  const localProvider: ModelProviderAdapter = {
-    id: "local-sandbox-gateway",
-    locality: "local",
-    zeroDataRetention: true,
-    supportedCapabilities: ["reasoning", "classification", "summarization"],
-    defaultModelId: "shadowroot-policy-model-v1",
-    async invoke(req) {
-      return {
-        content: `[local-gateway:${req.modelId}] Processed ${req.messages.length} messages cleanly.`,
-        usage: { inputTokens: 16, outputTokens: 12 },
-      };
-    },
-  };
-  return [localProvider];
-}
 
 async function main(): Promise<void> {
   const env = loadWorkerEnv();
@@ -51,8 +34,16 @@ async function main(): Promise<void> {
     role: "worker",
   });
 
+  const providers = buildModelProvidersFromEnv({
+    mode: env.AI_GATEWAY_MODE,
+    localEndpoint: env.AI_LOCAL_ENDPOINT,
+    openAiApiKey: env.AI_OPENAI_API_KEY,
+    anthropicApiKey: env.AI_ANTHROPIC_API_KEY,
+    externalZeroDataRetention: true,
+  });
+
   const modelGateway = new CentralModelGateway({
-    providers: createBootstrapModelProviders(),
+    providers,
     logger,
   });
 

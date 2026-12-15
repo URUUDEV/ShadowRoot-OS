@@ -6,18 +6,29 @@ import type {
 } from "@shadowroot/ai-gateway";
 
 export const ALLOWLISTED_AGENT_ACTIONS = [
+  // Canonical Command Centre controlled L1/L2 safe actions
+  "OBSERVE_TELEMETRY",
+  "SUMMARIZE_SECURITY_POSTURE",
+  "PREPARE_REMEDIATION_PLAN",
+  "DRAFT_PROJECT_BRIEF",
+  // Canonical Command Centre critical human-approval-gated actions
+  "ROTATE_COMPROMISED_CREDENTIALS",
+  "DEPLOY_PRODUCTION_CHANGE",
+  "MODIFY_FIREWALL_RULE",
+  // Legacy Sprint 1 allowlisted actions (preserved for backwards compatibility)
   "SUMMARIZE_EVIDENCE_METADATA",
   "CLASSIFY_SECURITY_FINDING",
   "GENERATE_REMEDIATION_PLAN",
-  "ROTATE_COMPROMISED_CREDENTIALS",
   "MODIFY_NETWORK_POLICY",
 ] as const;
 
 export type AllowlistedAgentAction = (typeof ALLOWLISTED_AGENT_ACTIONS)[number];
 
 export const CRITICAL_ACTIONS: ReadonlySet<AllowlistedAgentAction> = new Set([
-  "GENERATE_REMEDIATION_PLAN",
   "ROTATE_COMPROMISED_CREDENTIALS",
+  "DEPLOY_PRODUCTION_CHANGE",
+  "MODIFY_FIREWALL_RULE",
+  "GENERATE_REMEDIATION_PLAN",
   "MODIFY_NETWORK_POLICY",
 ]);
 
@@ -48,21 +59,49 @@ export const AgentWorkflowAnnotation = Annotation.Root({
   requiresHumanApproval: Annotation<boolean>(),
   status: Annotation<WorkflowExecutionStatus>(),
   resultSummary: Annotation<string | undefined>(),
+  toolContextSummary: Annotation<string | undefined>({
+    reducer: (_prev, next) => next,
+    default: () => undefined,
+  }),
+  invokedTools: Annotation<string[] | undefined>({
+    reducer: (_prev, next) => next,
+    default: () => [],
+  }),
+  deniedTools: Annotation<string[] | undefined>({
+    reducer: (_prev, next) => next,
+    default: () => [],
+  }),
 });
 
 export type AgentWorkflowState = typeof AgentWorkflowAnnotation.State;
+
+export interface GraphPolicyContextResult {
+  invokedTools: string[];
+  deniedTools: string[];
+  sanitizedContext: string;
+}
+
+export interface ApprovalGatedGraphOptions {
+  contextProvider?: (
+    state: AgentWorkflowState
+  ) => Promise<GraphPolicyContextResult>;
+}
 
 function isAllowlistedAction(value: string): value is AllowlistedAgentAction {
   return (ALLOWLISTED_AGENT_ACTIONS as ReadonlyArray<string>).includes(value);
 }
 
 /**
- * Builds the Sprint 1 LangGraph state machine enforcing:
+ * Builds the Shadowroot OS LangGraph state machine enforcing:
  * 1. Strict action allowlisting (no arbitrary tool/shell execution).
  * 2. Mandatory human approval gate before critical actions execute.
- * 3. Provider-independent routing through CentralModelGateway.
+ * 3. Policy-enforced read-only tool context retrieval prior to model invocation.
+ * 4. Provider-independent routing through CentralModelGateway.
  */
-export function buildApprovalGatedAgentGraph(modelGateway: ModelGateway) {
+export function buildApprovalGatedAgentGraph(
+  modelGateway: ModelGateway,
+  options?: ApprovalGatedGraphOptions
+) {
   const validateInputAndAction = async (
     state: AgentWorkflowState
   ): Promise<Partial<AgentWorkflowState>> => {
@@ -96,9 +135,32 @@ export function buildApprovalGatedAgentGraph(modelGateway: ModelGateway) {
     };
   };
 
+  const gatherPolicyCheckedContext = async (
+    state: AgentWorkflowState
+  ): Promise<Partial<AgentWorkflowState>> => {
+    if (!options?.contextProvider) {
+      return {
+        toolContextSummary: undefined,
+        invokedTools: [],
+        deniedTools: [],
+      };
+    }
+
+    const ctx = await options.contextProvider(state);
+    return {
+      toolContextSummary: ctx.sanitizedContext,
+      invokedTools: ctx.invokedTools,
+      deniedTools: ctx.deniedTools,
+    };
+  };
+
   const executeApprovedAction = async (
     state: AgentWorkflowState
   ): Promise<Partial<AgentWorkflowState>> => {
+    const contextSegment = state.toolContextSummary
+      ? `\nPolicyCheckedContext=${state.toolContextSummary}`
+      : "";
+
     const response = await modelGateway.generate({
       correlationId: state.correlationId,
       capability: "reasoning",
@@ -108,11 +170,11 @@ export function buildApprovalGatedAgentGraph(modelGateway: ModelGateway) {
         {
           role: "system",
           content:
-            "You are Shadowroot OS worker orchestration. Process only allowlisted metadata references.",
+            "You are Shadowroot OS controlled worker orchestration. Process only allowlisted metadata references and policy-redacted context.",
         },
         {
           role: "user",
-          content: `Action=${state.requestedAction}; InputRef=${state.inputRef}`,
+          content: `Action=${state.requestedAction}; InputRef=${state.inputRef}${contextSegment}`,
         },
       ],
     });
@@ -125,15 +187,15 @@ export function buildApprovalGatedAgentGraph(modelGateway: ModelGateway) {
 
   const routeAfterValidation = (
     state: AgentWorkflowState
-  ): "await_human_approval" | "reject_action" | "execute_approved_action" => {
+  ): "await_human_approval" | "reject_action" | "gather_policy_checked_context" => {
     if (!state.requiresHumanApproval) {
-      return "execute_approved_action";
+      return "gather_policy_checked_context";
     }
     if (state.approvalStatus === "REJECTED") {
       return "reject_action";
     }
     if (state.approvalStatus === "APPROVED" && Boolean(state.approvedByUserId)) {
-      return "execute_approved_action";
+      return "gather_policy_checked_context";
     }
     return "await_human_approval";
   };
@@ -142,13 +204,15 @@ export function buildApprovalGatedAgentGraph(modelGateway: ModelGateway) {
     .addNode("validate_input_and_action", validateInputAndAction)
     .addNode("await_human_approval", awaitHumanApproval)
     .addNode("reject_action", rejectAction)
+    .addNode("gather_policy_checked_context", gatherPolicyCheckedContext)
     .addNode("execute_approved_action", executeApprovedAction)
     .addEdge(START, "validate_input_and_action")
     .addConditionalEdges("validate_input_and_action", routeAfterValidation, {
       await_human_approval: "await_human_approval",
       reject_action: "reject_action",
-      execute_approved_action: "execute_approved_action",
+      gather_policy_checked_context: "gather_policy_checked_context",
     })
+    .addEdge("gather_policy_checked_context", "execute_approved_action")
     .addEdge("await_human_approval", END)
     .addEdge("reject_action", END)
     .addEdge("execute_approved_action", END)

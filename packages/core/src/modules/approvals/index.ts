@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import {
+  agents,
   approvalRequests,
+  workflowRuns,
   withTenantContext,
   type ShadowrootDb,
 } from "@shadowroot/db";
@@ -9,6 +11,7 @@ import { z } from "zod";
 import { ConflictError, NotFoundError } from "../../errors.js";
 import { recordAuditEvent } from "../audit-logging/index.js";
 import { authorizeAction, type ActorPrincipal } from "../permissions/index.js";
+import type { EnqueuedAgentTaskJob } from "../workflows/index.js";
 
 export const CreateApprovalSchema = z.object({
   workflowRunId: z.string().min(2).max(128),
@@ -111,13 +114,21 @@ export async function createApprovalRequest(
   );
 }
 
+/**
+ * Records an AAL2-verified human approval decision.
+ * When the approval is linked to a parked workflow_run (AWAITING_HUMAN_APPROVAL):
+ * - REJECTED immediately transitions the workflow_run to REJECTED.
+ * - APPROVED transitions the workflow_run to QUEUED and dispatches the approved job to BullMQ.
+ */
 export async function decideApprovalRequest(
   db: ShadowrootDb,
   actor: ActorPrincipal,
-  input: z.input<typeof DecideApprovalSchema>
+  input: z.input<typeof DecideApprovalSchema>,
+  enqueueJob?: (payload: EnqueuedAgentTaskJob) => Promise<string | undefined>
 ) {
   const parsed = DecideApprovalSchema.parse(input);
-  return withTenantContext(
+
+  const txResult = await withTenantContext(
     db,
     {
       tenantId: actor.tenantId,
@@ -180,7 +191,176 @@ export async function decideApprovalRequest(
         },
       });
 
-      return updated!;
+      const [linkedRun] = await tx
+        .select({
+          id: workflowRuns.id,
+          correlationId: workflowRuns.correlationId,
+          requestedAction: workflowRuns.requestedAction,
+          dataClassification: workflowRuns.dataClassification,
+          inputRef: workflowRuns.inputRef,
+          initiatedByUserId: workflowRuns.initiatedByUserId,
+          agentCode: agents.agentId,
+        })
+        .from(workflowRuns)
+        .innerJoin(agents, eq(workflowRuns.agentUuid, agents.id))
+        .where(
+          and(
+            eq(workflowRuns.tenantId, actor.tenantId),
+            eq(workflowRuns.approvalRequestId, existing.id),
+            eq(workflowRuns.status, "AWAITING_HUMAN_APPROVAL")
+          )
+        )
+        .limit(1);
+
+      let jobToEnqueue: {
+        runId: string;
+        payload: EnqueuedAgentTaskJob;
+      } | null = null;
+
+      if (linkedRun) {
+        if (parsed.decision === "REJECTED") {
+          await tx
+            .update(workflowRuns)
+            .set({
+              status: "REJECTED",
+              resultSummary: parsed.decisionNote
+                ? `Rejected by human reviewer: ${parsed.decisionNote}`
+                : "Rejected by human reviewer.",
+              completedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(workflowRuns.tenantId, actor.tenantId),
+                eq(workflowRuns.id, linkedRun.id)
+              )
+            );
+
+          await recordAuditEvent(tx, {
+            tenantId: actor.tenantId,
+            actorType: "user",
+            actorId: actor.userId!,
+            eventType: "workflow.approval_rejected",
+            targetType: "workflow_run",
+            targetId: linkedRun.id,
+            severity: "WARN",
+            ipAddress: actor.ipAddress,
+            userAgent: actor.userAgent,
+            metadata: {
+              agentId: linkedRun.agentCode,
+              requestedAction: linkedRun.requestedAction,
+              approvalRequestId: existing.id,
+            },
+          });
+        } else {
+          await tx
+            .update(workflowRuns)
+            .set({
+              status: "QUEUED",
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(workflowRuns.tenantId, actor.tenantId),
+                eq(workflowRuns.id, linkedRun.id)
+              )
+            );
+
+          await recordAuditEvent(tx, {
+            tenantId: actor.tenantId,
+            actorType: "user",
+            actorId: actor.userId!,
+            eventType: "workflow.approval_resumed",
+            targetType: "workflow_run",
+            targetId: linkedRun.id,
+            severity: "WARN",
+            ipAddress: actor.ipAddress,
+            userAgent: actor.userAgent,
+            metadata: {
+              agentId: linkedRun.agentCode,
+              requestedAction: linkedRun.requestedAction,
+              approvalRequestId: existing.id,
+            },
+          });
+
+          jobToEnqueue = {
+            runId: linkedRun.id,
+            payload: {
+              tenantId: actor.tenantId,
+              correlationId: linkedRun.correlationId,
+              workflowId: linkedRun.agentCode,
+              requestedAction: linkedRun.requestedAction,
+              dataClassification: linkedRun.dataClassification,
+              inputRef: linkedRun.inputRef,
+              approvalRequestId: existing.id,
+              initiatedByUserId: linkedRun.initiatedByUserId,
+            },
+          };
+        }
+      }
+
+      return {
+        approval: updated!,
+        jobToEnqueue,
+      };
     }
   );
+
+  if (txResult.jobToEnqueue && enqueueJob) {
+    const { runId, payload } = txResult.jobToEnqueue;
+    try {
+      const jobId = await enqueueJob(payload);
+      await withTenantContext(
+        db,
+        {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          actorRole: "authenticated",
+        },
+        async (tx) => {
+          await tx
+            .update(workflowRuns)
+            .set({
+              bullmqJobId: jobId ?? null,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(workflowRuns.tenantId, actor.tenantId),
+                eq(workflowRuns.id, runId)
+              )
+            );
+        }
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Queue enqueue failed.";
+      await withTenantContext(
+        db,
+        {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          actorRole: "authenticated",
+        },
+        async (tx) => {
+          await tx
+            .update(workflowRuns)
+            .set({
+              status: "FAILED",
+              errorMessage: message.slice(0, 500),
+              completedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(workflowRuns.tenantId, actor.tenantId),
+                eq(workflowRuns.id, runId)
+              )
+            );
+        }
+      );
+    }
+  }
+
+  return txResult.approval;
 }

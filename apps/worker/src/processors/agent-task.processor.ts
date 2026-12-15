@@ -3,6 +3,7 @@ import type { ModelGateway } from "@shadowroot/ai-gateway";
 import {
   approvalRequests,
   auditLogs,
+  taskEvents,
   tenants,
   workflowRuns,
   withTenantContext,
@@ -13,6 +14,10 @@ import { parseAgentTaskJob } from "@shadowroot/queue";
 import type { Job } from "bullmq";
 import { and, eq } from "drizzle-orm";
 import { buildApprovalGatedAgentGraph } from "../orchestration/approval-gated-graph.js";
+import {
+  collectPermittedActionContext,
+  verifyAgentRuntimeEligibility,
+} from "../policy/tool-policy-enforcer.js";
 
 export interface ProcessorDependencies {
   db: ShadowrootDb;
@@ -22,11 +27,12 @@ export interface ProcessorDependencies {
 
 export function createAgentTaskProcessor(deps: ProcessorDependencies) {
   const logger = createLogger("worker-processor");
-  const graph = buildApprovalGatedAgentGraph(deps.modelGateway);
 
   return async function processAgentJob(job: Job): Promise<{
     status: string;
     summary?: string;
+    invokedTools?: string[];
+    deniedTools?: string[];
   }> {
     const payload = parseAgentTaskJob(job.data);
 
@@ -52,20 +58,6 @@ export function createAgentTaskProcessor(deps: ProcessorDependencies) {
           if (!tenant) {
             throw new Error(`Tenant "${payload.tenantId}" not found.`);
           }
-
-          await tx
-            .update(workflowRuns)
-            .set({
-              status: "RUNNING",
-              startedAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .where(
-              and(
-                eq(workflowRuns.tenantId, payload.tenantId),
-                eq(workflowRuns.correlationId, payload.correlationId)
-              )
-            );
 
           let approvalStatus: "NONE" | "PENDING" | "APPROVED" | "REJECTED" =
             "NONE";
@@ -94,6 +86,54 @@ export function createAgentTaskProcessor(deps: ProcessorDependencies) {
             }
           }
 
+          const hasVerifiedHumanApproval =
+            approvalStatus === "APPROVED" && Boolean(approvedByUserId);
+
+          const verifiedAgent = await verifyAgentRuntimeEligibility(tx, {
+            tenantId: payload.tenantId,
+            agentCode: payload.workflowId,
+            hasVerifiedHumanApproval,
+          });
+
+          const [existingRun] = await tx
+            .select({
+              id: workflowRuns.id,
+              taskId: workflowRuns.taskId,
+            })
+            .from(workflowRuns)
+            .where(
+              and(
+                eq(workflowRuns.tenantId, payload.tenantId),
+                eq(workflowRuns.correlationId, payload.correlationId)
+              )
+            )
+            .limit(1);
+
+          await tx
+            .update(workflowRuns)
+            .set({
+              status: "RUNNING",
+              startedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(workflowRuns.tenantId, payload.tenantId),
+                eq(workflowRuns.correlationId, payload.correlationId)
+              )
+            );
+
+          const graph = buildApprovalGatedAgentGraph(deps.modelGateway, {
+            contextProvider: async (state) =>
+              collectPermittedActionContext(tx, {
+                tenantId: state.tenantId,
+                agentUuid: verifiedAgent.id,
+                requestedAction: state.requestedAction,
+                inputRef: state.inputRef,
+                taskId: existingRun?.taskId,
+              }),
+          });
+
           const result = await graph.invoke({
             tenantId: payload.tenantId,
             correlationId: payload.correlationId,
@@ -112,6 +152,9 @@ export function createAgentTaskProcessor(deps: ProcessorDependencies) {
             requiresHumanApproval: false,
             status: "INITIALIZED",
             resultSummary: undefined,
+            toolContextSummary: undefined,
+            invokedTools: [],
+            deniedTools: [],
           });
 
           let createdApprovalId: string | undefined = payload.approvalRequestId;
@@ -131,6 +174,9 @@ export function createAgentTaskProcessor(deps: ProcessorDependencies) {
               .values({
                 tenantId: payload.tenantId,
                 workflowRunId: payload.correlationId,
+                agentUuid: verifiedAgent.id,
+                taskId: existingRun?.taskId ?? null,
+                autonomyLevel: verifiedAgent.autonomyLevel,
                 actionType: payload.requestedAction,
                 riskLevel: "CRITICAL",
                 payloadHash,
@@ -155,6 +201,7 @@ export function createAgentTaskProcessor(deps: ProcessorDependencies) {
               status: mappedRunStatus,
               approvalRequestId: createdApprovalId ?? null,
               resultSummary: result.resultSummary ?? null,
+              errorMessage: null,
               completedAt:
                 mappedRunStatus === "AWAITING_HUMAN_APPROVAL"
                   ? null
@@ -168,6 +215,20 @@ export function createAgentTaskProcessor(deps: ProcessorDependencies) {
               )
             );
 
+          if (mappedRunStatus === "COMPLETED" && existingRun?.taskId) {
+            await tx.insert(taskEvents).values({
+              tenantId: payload.tenantId,
+              taskId: existingRun.taskId,
+              actorType: "agent",
+              actorId: verifiedAgent.agentId,
+              eventType: "agent.workflow_completed",
+              note: (result.resultSummary ?? "Completed controlled workflow.").slice(
+                0,
+                500
+              ),
+            });
+          }
+
           await tx.insert(auditLogs).values({
             tenantId: payload.tenantId,
             actorType: "worker",
@@ -176,27 +237,36 @@ export function createAgentTaskProcessor(deps: ProcessorDependencies) {
             targetType: "workflow_run",
             targetId: payload.correlationId,
             metadata: {
+              agentId: verifiedAgent.agentId,
               requestedAction: payload.requestedAction,
               classification: payload.dataClassification,
               status: result.status,
+              invokedTools: result.invokedTools ?? [],
+              deniedTools: result.deniedTools ?? [],
             },
           });
 
           logger.info("Processed agent orchestration job", {
             tenantId: payload.tenantId,
             correlationId: payload.correlationId,
+            agentId: verifiedAgent.agentId,
             status: result.status,
+            invokedToolsCount: result.invokedTools?.length ?? 0,
           });
 
           return {
             status: result.status,
             summary: result.resultSummary,
+            invokedTools: result.invokedTools,
+            deniedTools: result.deniedTools,
           };
         }
       );
     } catch (err) {
       const errorMessage =
-        err instanceof Error ? err.message.slice(0, 500) : "Worker execution failed.";
+        err instanceof Error
+          ? err.message.slice(0, 500)
+          : "Worker execution failed.";
       await withTenantContext(
         deps.db,
         { tenantId: payload.tenantId, actorRole: "worker" },

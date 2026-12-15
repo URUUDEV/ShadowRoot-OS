@@ -10,11 +10,23 @@ export async function POST(
   const { approvalId } = await context.params;
   return withApiHandler(async ({ request: req, actor }) => {
     const body = (await req.json()) as Record<string, unknown>;
-    const { dbHandle } = getServerServices();
-    const approval = await decideApprovalRequest(dbHandle.db, actor, {
-      ...body,
-      approvalId,
-    } as never);
+    const { dbHandle, agentQueue } = getServerServices();
+    const approval = await decideApprovalRequest(
+      dbHandle.db,
+      actor,
+      {
+        ...body,
+        approvalId,
+      } as never,
+      async (jobPayload) => {
+        const job = await agentQueue.add(
+          jobPayload.requestedAction,
+          jobPayload,
+          { jobId: `${jobPayload.correlationId}-approved` }
+        );
+        return job.id;
+      }
+    );
     return NextResponse.json({ approval });
   })(request as never);
 }
