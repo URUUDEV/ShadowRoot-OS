@@ -572,12 +572,21 @@ export const websiteEnquiries = pgTable("website_enquiries", {
   brief: jsonb("brief").$type<Record<string, string | boolean>>().notNull(),
   consentVersion: text("consent_version").notNull(),
   status: text("status", { enum: ["NEW", "REVIEWING", "CONTACTED", "CLOSED", "SPAM"] }).notNull().default("NEW"),
+  assigneeUserId: uuid("assignee_user_id").references(() => users.id, { onDelete: "set null" }),
+  isVerificationTest: boolean("is_verification_test").notNull().default(false),
+  nextAction: text("next_action"),
+  nextActionDueAt: timestamp("next_action_due_at", { withTimezone: true }),
+  triageNotes: text("triage_notes"),
+  closureReason: text("closure_reason"),
+  lastContactedAt: timestamp("last_contacted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("website_enquiries_submission_uq").on(table.tenantId, table.submissionId),
   uniqueIndex("website_enquiries_reference_uq").on(table.reference),
   index("website_enquiries_inbox_idx").on(table.tenantId, table.createdAt),
+  index("website_enquiries_assignee_idx").on(table.assigneeUserId),
+  index("website_enquiries_followup_idx").on(table.tenantId, table.status, table.nextActionDueAt),
 ]);
 
 // -----------------------------------------------------------------------------

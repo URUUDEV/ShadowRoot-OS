@@ -1,10 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
-import { websiteEnquiries, tenants, withTenantContext, type ShadowrootDb } from "@shadowroot/db";
+import {
+  tenantMemberships,
+  tenants,
+  users,
+  websiteEnquiries,
+  withTenantContext,
+  type ShadowrootDb,
+} from "@shadowroot/db";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ConflictError, NotFoundError } from "../../errors.js";
-import { authorizeAction, type ActorPrincipal } from "../permissions/index.js";
 import { recordAuditEvent } from "../audit-logging/index.js";
+import { authorizeAction, type ActorPrincipal } from "../permissions/index.js";
 
 export const ENQUIRY_STATUSES = [
   "NEW",
@@ -54,22 +61,55 @@ export const WebsiteSubmissionSchema = z
         "sourcePath must be a relative path"
       ),
     utm: WebsiteUtmSchema.optional(),
-    submittedAt: z
-      .iso
-      .datetime()
-      .refine((value) => {
-        const submittedMs = Date.parse(value);
-        const nowMs = Date.now();
-        return (
-          Number.isFinite(submittedMs) &&
-          nowMs - submittedMs <= 86_400_000 &&
-          submittedMs - nowMs <= 300_000
-        );
-      }, "submittedAt must be within 24 hours of submission"),
+    submittedAt: z.iso.datetime().refine((value) => {
+      const submittedMs = Date.parse(value);
+      const nowMs = Date.now();
+      return (
+        Number.isFinite(submittedMs) &&
+        nowMs - submittedMs <= 86_400_000 &&
+        submittedMs - nowMs <= 300_000
+      );
+    }, "submittedAt must be within 24 hours of submission"),
   })
   .strict();
 
 export type WebsiteSubmissionPayload = z.infer<typeof WebsiteSubmissionSchema>;
+
+export interface EnquiryStructuredContext {
+  relatedServices: string | null;
+  startingPoint: string | null;
+  academyProgramme: string | null;
+}
+
+/**
+ * Extracts structured plain-text context lines serialized into brief.message
+ * by Website releases 3.6, 3.7, 3.12, and 3.13 without altering the frozen intake schema.
+ */
+export function extractEnquiryStructuredContext(
+  brief: Record<string, unknown>
+): EnquiryStructuredContext {
+  const message = typeof brief.message === "string" ? brief.message : "";
+  const relatedMatch = message.match(/^Related services:\s*(.+)$/im);
+  const starterMatch = message.match(/^Starting point:\s*(.+)$/im);
+  const programmeMatch = message.match(
+    /^(?:Programme|Course|Selected programme|Academy programme):\s*(.+)$/im
+  );
+
+  return {
+    relatedServices: relatedMatch?.[1]?.trim() ?? null,
+    startingPoint: starterMatch?.[1]?.trim() ?? null,
+    academyProgramme: programmeMatch?.[1]?.trim() ?? null,
+  };
+}
+
+function detectSyntheticVerificationEnquiry(
+  parsed: WebsiteSubmissionPayload
+): boolean {
+  const combined = `${parsed.subject}\n${parsed.message}`;
+  return /\[(?:synthetic|verification|smoke[- ]?test)\b|synthetic (?:test|verification|enquiry)|smoke[- ]test enquiry/i.test(
+    combined
+  );
+}
 
 function toStoredBrief(
   parsed: WebsiteSubmissionPayload
@@ -155,6 +195,8 @@ export async function acceptWebsiteEnquiry(
       const id = randomUUID();
       const enquiryKind = resolveEnquiryKind(parsed);
       const storedBrief = toStoredBrief(parsed);
+      const isVerificationTest = detectSyntheticVerificationEnquiry(parsed);
+
       const [created] = await tx
         .insert(websiteEnquiries)
         .values({
@@ -167,6 +209,7 @@ export async function acceptWebsiteEnquiry(
           service: parsed.submissionType,
           brief: storedBrief,
           consentVersion: "website-intake-v1",
+          isVerificationTest,
         })
         .onConflictDoNothing({
           target: [websiteEnquiries.tenantId, websiteEnquiries.submissionId],
@@ -207,6 +250,7 @@ export async function acceptWebsiteEnquiry(
             kind: created.kind,
             service: created.service,
             sourcePath: parsed.sourcePath,
+            isVerificationTest: created.isVerificationTest,
           },
         });
       }
@@ -227,10 +271,14 @@ export async function listWebsiteEnquiries(
 ) {
   return withTenantContext(
     db,
-    { tenantId: actor.tenantId, userId: actor.userId, actorRole: "authenticated" },
+    {
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      actorRole: "authenticated",
+    },
     async (tx) => {
       await authorizeAction(tx, actor, "enquiries:read");
-      return tx
+      const rows = await tx
         .select({
           id: websiteEnquiries.id,
           reference: websiteEnquiries.reference,
@@ -238,52 +286,204 @@ export async function listWebsiteEnquiries(
           service: websiteEnquiries.service,
           brief: websiteEnquiries.brief,
           status: websiteEnquiries.status,
+          assigneeUserId: websiteEnquiries.assigneeUserId,
+          assigneeName: users.fullName,
+          assigneeEmail: users.email,
+          isVerificationTest: websiteEnquiries.isVerificationTest,
+          nextAction: websiteEnquiries.nextAction,
+          nextActionDueAt: websiteEnquiries.nextActionDueAt,
+          triageNotes: websiteEnquiries.triageNotes,
+          closureReason: websiteEnquiries.closureReason,
+          lastContactedAt: websiteEnquiries.lastContactedAt,
           createdAt: websiteEnquiries.createdAt,
           updatedAt: websiteEnquiries.updatedAt,
         })
         .from(websiteEnquiries)
+        .leftJoin(users, eq(websiteEnquiries.assigneeUserId, users.id))
         .where(eq(websiteEnquiries.tenantId, actor.tenantId))
         .orderBy(desc(websiteEnquiries.createdAt))
         .limit(100);
+
+      return rows.map((row) => ({
+        ...row,
+        structuredContext: extractEnquiryStructuredContext(row.brief),
+      }));
     }
   );
 }
+
+function parseOptionalDueDate(raw: string | null | undefined): Date | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw.trim() === "") return null;
+  const trimmed = raw.trim();
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? `${trimmed}T17:00:00.000Z`
+    : trimmed;
+  const ms = Date.parse(normalized);
+  if (!Number.isFinite(ms)) {
+    throw new z.ZodError([
+      {
+        code: "custom",
+        path: ["nextActionDueAt"],
+        message: "nextActionDueAt must be a valid ISO date or timestamp",
+      },
+    ]);
+  }
+  return new Date(ms);
+}
+
+export const UpdateWebsiteEnquirySchema = z
+  .object({
+    id: z.uuid(),
+    status: z.enum(ENQUIRY_STATUSES).optional(),
+    assigneeUserId: z.uuid().nullable().optional(),
+    isVerificationTest: z.boolean().optional(),
+    nextAction: z.string().trim().max(400).nullable().optional(),
+    nextActionDueAt: z.string().trim().max(64).nullable().optional(),
+    triageNotes: z.string().trim().max(4000).nullable().optional(),
+    closureReason: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict();
 
 export async function updateWebsiteEnquiry(
   db: ShadowrootDb,
   actor: ActorPrincipal,
   input: unknown
 ) {
-  const parsed = z
-    .object({ id: z.uuid(), status: z.enum(ENQUIRY_STATUSES) })
-    .strict()
-    .parse(input);
+  const parsed = UpdateWebsiteEnquirySchema.parse(input);
+  const dueDate = parseOptionalDueDate(parsed.nextActionDueAt);
+
   return withTenantContext(
     db,
-    { tenantId: actor.tenantId, userId: actor.userId, actorRole: "authenticated" },
+    {
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      actorRole: "authenticated",
+    },
     async (tx) => {
       await authorizeAction(tx, actor, "enquiries:write");
-      const [updated] = await tx
-        .update(websiteEnquiries)
-        .set({ status: parsed.status, updatedAt: new Date() })
+
+      const [existing] = await tx
+        .select()
+        .from(websiteEnquiries)
         .where(
           and(
             eq(websiteEnquiries.tenantId, actor.tenantId),
             eq(websiteEnquiries.id, parsed.id)
           )
         )
-        .returning({ id: websiteEnquiries.id });
-      if (!updated) throw new NotFoundError("Enquiry not found.");
+        .limit(1);
+
+      if (!existing) {
+        throw new NotFoundError("Enquiry not found.");
+      }
+
+      if (parsed.assigneeUserId) {
+        const [member] = await tx
+          .select({ id: tenantMemberships.id })
+          .from(tenantMemberships)
+          .where(
+            and(
+              eq(tenantMemberships.tenantId, actor.tenantId),
+              eq(tenantMemberships.userId, parsed.assigneeUserId),
+              eq(tenantMemberships.status, "ACTIVE")
+            )
+          )
+          .limit(1);
+
+        if (!member) {
+          throw new NotFoundError(
+            "Assigned handler must be an active member of this tenant."
+          );
+        }
+      }
+
+      const nextStatus = parsed.status ?? existing.status;
+      const nextAssignee =
+        parsed.assigneeUserId !== undefined
+          ? parsed.assigneeUserId
+          : existing.assigneeUserId;
+      const nextVerificationFlag =
+        parsed.isVerificationTest !== undefined
+          ? parsed.isVerificationTest
+          : existing.isVerificationTest;
+      const nextAction =
+        parsed.nextAction !== undefined
+          ? parsed.nextAction || null
+          : existing.nextAction;
+      const nextDueAt =
+        dueDate !== undefined ? dueDate : existing.nextActionDueAt;
+      const nextNotes =
+        parsed.triageNotes !== undefined
+          ? parsed.triageNotes || null
+          : existing.triageNotes;
+      const nextClosure =
+        parsed.closureReason !== undefined
+          ? parsed.closureReason || null
+          : existing.closureReason;
+      const nextLastContactedAt =
+        nextStatus === "CONTACTED" && !existing.lastContactedAt
+          ? new Date()
+          : existing.lastContactedAt;
+
+      const [updated] = await tx
+        .update(websiteEnquiries)
+        .set({
+          status: nextStatus,
+          assigneeUserId: nextAssignee,
+          isVerificationTest: nextVerificationFlag,
+          nextAction,
+          nextActionDueAt: nextDueAt,
+          triageNotes: nextNotes,
+          closureReason: nextClosure,
+          lastContactedAt: nextLastContactedAt,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(websiteEnquiries.tenantId, actor.tenantId),
+            eq(websiteEnquiries.id, existing.id)
+          )
+        )
+        .returning({
+          id: websiteEnquiries.id,
+          status: websiteEnquiries.status,
+          assigneeUserId: websiteEnquiries.assigneeUserId,
+          isVerificationTest: websiteEnquiries.isVerificationTest,
+        });
+
+      const eventType =
+        parsed.status !== undefined &&
+        parsed.assigneeUserId === undefined &&
+        parsed.isVerificationTest === undefined &&
+        parsed.nextAction === undefined &&
+        parsed.nextActionDueAt === undefined &&
+        parsed.triageNotes === undefined &&
+        parsed.closureReason === undefined
+          ? "website_enquiry.status_changed"
+          : "website_enquiry.triage_updated";
+
+      // Strictly PII-free audit metadata (never persists visitor names, emails, or free-text notes)
       await recordAuditEvent(tx, {
         tenantId: actor.tenantId,
         actorType: "user",
         actorId: actor.userId!,
-        eventType: "website_enquiry.status_changed",
+        eventType,
         targetType: "website_enquiry",
-        targetId: parsed.id,
-        metadata: { status: parsed.status },
+        targetId: existing.id,
+        metadata: {
+          reference: existing.reference,
+          status: nextStatus,
+          assignedHandlerId: nextAssignee,
+          isVerificationTest: nextVerificationFlag,
+          hasNextAction: Boolean(nextAction),
+          hasNextActionDueAt: Boolean(nextDueAt),
+          hasTriageNotes: Boolean(nextNotes),
+          hasClosureReason: Boolean(nextClosure),
+        },
       });
-      return updated;
+
+      return updated!;
     }
   );
 }

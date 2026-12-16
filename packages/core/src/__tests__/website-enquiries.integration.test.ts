@@ -7,6 +7,8 @@ import {
   websiteEnquiries,
 } from "@shadowroot/db";
 import {
+  convertWebsiteEnquiryToClientProject,
+  ForbiddenError,
   listWebsiteEnquiries,
   updateWebsiteEnquiry,
   WEBSITE_SUBMISSION_TYPES,
@@ -24,6 +26,7 @@ describe("Website intake v1 and operator inbox", () => {
   const tenant = randomUUID();
   const otherTenant = randomUUID();
   const user = randomUUID();
+  const otherUser = randomUUID();
   const actor: ActorPrincipal = {
     tenantId: tenant,
     userId: user,
@@ -104,6 +107,16 @@ describe("Website intake v1 and operator inbox", () => {
         insert into tenants (id, slug, name)
         values (${tenant}, 'website-test', 'Website test'),
                (${otherTenant}, 'website-other', 'Other tenant')
+      `;
+      await admin`
+        insert into users (id, email, full_name)
+        values (${user}, 'handler@website-test.invalid', 'Primary Handler'),
+               (${otherUser}, 'outsider@other-tenant.invalid', 'Other Tenant User')
+      `;
+      await admin`
+        insert into tenant_memberships (tenant_id, user_id, role, status)
+        values (${tenant}, ${user}, 'owner', 'ACTIVE'),
+               (${otherTenant}, ${otherUser}, 'owner', 'ACTIVE')
       `;
     } finally {
       await admin.end();
@@ -384,5 +397,105 @@ describe("Website intake v1 and operator inbox", () => {
       { getDb: () => { throw new Error("Must not connect"); } }
     );
     expect(unavailable.status).toBe(503);
+  });
+
+  it("supports coordinated follow-up workflow: context extraction, handler assignment, next action, contact notes, closure, and verification-record isolation", async () => {
+    // 1. Clearly labelled synthetic verification test is auto-flagged and blocked from customer conversion
+    const syntheticPayload = makePayload({
+      submissionType: "GENERAL_INQUIRY",
+      subject: "[SYNTHETIC VERIFICATION] Website 3.13 intake check",
+      message:
+        "Synthetic verification enquiry for coordinated inbox workflow check. Do not treat as customer lead.",
+    });
+    const synthRes = await send(makeRequest(syntheticPayload));
+    expect(synthRes.status).toBe(201);
+    const synthReceipt = (await synthRes.json()) as { reference: string };
+
+    // 2. Customer Academy/Project enquiry carrying Website 3.6/3.7/3.12 message lines
+    const customerPayload = makePayload({
+      submissionType: "GENERAL_INQUIRY",
+      sourcePath: "/academy",
+      fullName: "Chanda Mwale",
+      email: "chanda.synthetic@example.invalid",
+      subject: "Team automation workshop & cloud starter",
+      message: [
+        "Programme: Automation & Responsible AI (ZMW950)",
+        "Starting point: Cloud essentials",
+        "Related services: AI & Automation; Cloud & Infrastructure",
+        "Looking to train 6 operations staff and scope an internal workflow pilot.",
+      ].join("\n"),
+    });
+    const custRes = await send(makeRequest(customerPayload));
+    expect(custRes.status).toBe(201);
+    const custReceipt = (await custRes.json()) as { reference: string };
+
+    const inbox = await listWebsiteEnquiries(handle.db, actor);
+    const synthRow = inbox.find((r) => r.reference === synthReceipt.reference)!;
+    const custRow = inbox.find((r) => r.reference === custReceipt.reference)!;
+
+    expect(synthRow.isVerificationTest).toBe(true);
+    expect(custRow.isVerificationTest).toBe(false);
+    expect(custRow.kind).toBe("ACADEMY");
+    expect(custRow.structuredContext).toEqual({
+      academyProgramme: "Automation & Responsible AI (ZMW950)",
+      startingPoint: "Cloud essentials",
+      relatedServices: "AI & Automation; Cloud & Infrastructure",
+    });
+
+    // Verification record cannot be converted into a live client/project
+    await expect(
+      convertWebsiteEnquiryToClientProject(handle.db, actor, synthRow.id)
+    ).rejects.toThrow(ForbiddenError);
+
+    // Cross-tenant assignee is rejected
+    await expect(
+      updateWebsiteEnquiry(handle.db, actor, {
+        id: custRow.id,
+        assigneeUserId: otherUser,
+      })
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    // Assign active tenant handler, record next action + due date + contact notes
+    await updateWebsiteEnquiry(handle.db, actor, {
+      id: custRow.id,
+      status: "CONTACTED",
+      assigneeUserId: user,
+      nextAction: "Send written pilot scope & Academy cohort outline",
+      nextActionDueAt: "2026-12-18",
+      triageNotes: "Spoke via phone; confirmed 6 learners and Q1 cloud pilot budget.",
+    });
+
+    // Close enquiry with documented outcome
+    await updateWebsiteEnquiry(handle.db, actor, {
+      id: custRow.id,
+      status: "CLOSED",
+      closureReason: "Written proposal shared; awaiting Q1 board sign-off.",
+    });
+
+    const updatedInbox = await listWebsiteEnquiries(handle.db, actor);
+    const closedLead = updatedInbox.find((r) => r.id === custRow.id)!;
+    expect(closedLead.status).toBe("CLOSED");
+    expect(closedLead.assigneeUserId).toBe(user);
+    expect(closedLead.assigneeName).toBe("Primary Handler");
+    expect(closedLead.nextAction).toBe(
+      "Send written pilot scope & Academy cohort outline"
+    );
+    expect(closedLead.nextActionDueAt).toBeTruthy();
+    expect(closedLead.lastContactedAt).toBeTruthy();
+    expect(closedLead.triageNotes).toContain("6 learners");
+    expect(closedLead.closureReason).toContain("Written proposal shared");
+
+    // Audit log remains strictly free of visitor PII and free-text triage notes
+    const triageAudits = await withTenantContext(
+      handle.db,
+      { tenantId: tenant, actorRole: "authenticated" },
+      (tx) =>
+        tx.execute(
+          "select metadata from audit_logs where event_type = 'website_enquiry.triage_updated'"
+        )
+    );
+    const serializedAudits = JSON.stringify(triageAudits);
+    expect(serializedAudits).not.toContain("chanda.synthetic@example.invalid");
+    expect(serializedAudits).not.toContain("6 learners");
   });
 });

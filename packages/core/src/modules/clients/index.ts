@@ -9,7 +9,7 @@ import {
 } from "@shadowroot/db";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { ConflictError, NotFoundError } from "../../errors.js";
+import { ConflictError, ForbiddenError, NotFoundError } from "../../errors.js";
 import { recordAuditEvent } from "../audit-logging/index.js";
 import { authorizeAction, type ActorPrincipal } from "../permissions/index.js";
 
@@ -496,6 +496,12 @@ export async function convertWebsiteEnquiryToClientProject(
 
       if (!enquiry) {
         throw new NotFoundError("Website enquiry not found.");
+      }
+
+      if (enquiry.isVerificationTest) {
+        throw new ForbiddenError(
+          `Enquiry ${enquiry.reference} is flagged as a verification/test record and cannot be converted into a live client or project.`
+        );
       }
 
       const [existingProject] = await tx
