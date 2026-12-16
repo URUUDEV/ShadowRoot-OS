@@ -101,10 +101,13 @@ services:
     env_file:
       - ../../.env
     environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql://shadowroot_app:dev_app_change_me@postgres:5432/shadowroot_dev?sslmode=disable
       WORKER_DATABASE_URL: postgresql://shadowroot_worker:dev_worker_change_me@postgres:5432/shadowroot_dev?sslmode=disable
       REDIS_URL: redis://:dev_redis_change_me@redis:6379/0
       STORAGE_ENDPOINT: http://minio:9000
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      WORKER_HEALTH_HOST: "0.0.0.0"
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=64m

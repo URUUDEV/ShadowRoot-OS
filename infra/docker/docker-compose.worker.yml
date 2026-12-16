@@ -16,7 +16,7 @@ services:
       - path: ../../.env.worker.local
         required: false
     environment:
-      WORKER_HEALTH_HOST: "127.0.0.1"
+      WORKER_HEALTH_HOST: "0.0.0.0"
       WORKER_HEALTH_PORT: "8081"
     ports:
       - "127.0.0.1:8081:8081"
