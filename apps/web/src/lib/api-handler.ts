@@ -29,7 +29,7 @@ export function withApiHandler(
     session: AuthenticatedSession;
     actor: ActorPrincipal;
   }) => Promise<NextResponse>,
-  options?: { maxRequestsPerMinute?: number }
+  options?: { maxRequestsPerMinute?: number; redactErrorDetails?: boolean }
 ) {
   return async function routeHandler(request: NextRequest): Promise<NextResponse> {
     const correlationId = crypto.randomUUID();
@@ -111,7 +111,7 @@ export function withApiHandler(
         databaseConstraint,
         correlationId,
         path: request.nextUrl.pathname,
-        error: error instanceof Error ? error.message : "unknown",
+        error: error instanceof Error ? (options?.redactErrorDetails ? error.name : error.message) : "unknown",
       });
 
       // Never leak stack traces, SQL strings, or secret values to clients
