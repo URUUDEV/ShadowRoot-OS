@@ -24,7 +24,7 @@
     "security:secrets": "tsx infra/scripts/secret-scan.ts",
     "infra:validate": "tsx infra/scripts/validate-deployment.ts",
     "infra:bootstrap-tenant": "tsx infra/scripts/bootstrap-tenant.ts",
-    "worker:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File infra/scripts/setup-local-worker.ps1",
+    "worker:setup": "tsx infra/scripts/setup-local-worker.ts",
     "worker:verify": "tsx infra/scripts/verify-worker-runtime.ts",
     "worker:start": "npm run build:packages && npm run build --workspace=@shadowroot/worker && tsx infra/scripts/run-local-worker.ts",
     "worker:docker:build": "tsx infra/scripts/docker-worker.ts build",
