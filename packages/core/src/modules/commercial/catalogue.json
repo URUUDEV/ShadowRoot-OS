@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "currency": "ZMW",
+  "minimumInitialMinor": 50000,
+  "maximumInitialMinor": 2000000,
+  "packages": [
+    {
+      "id": "digital-starter",
+      "name": "Digital Starter",
+      "category": "website",
+      "minMinor": 100000,
+      "maxMinor": 100000,
+      "scope": "Single page; responsive standard design, contact form, WhatsApp link, basic SEO, social links and launch assistance.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "essential",
+      "name": "Essential",
+      "category": "website",
+      "minMinor": 150000,
+      "maxMinor": 150000,
+      "scope": "Up to 3 pages; Basic features with customer-supplied content.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "business-starter",
+      "name": "Business Starter",
+      "category": "website",
+      "minMinor": 200000,
+      "maxMinor": 200000,
+      "scope": "Up to 5 pages; standard design and Basic features.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "business-plus",
+      "name": "Business Plus",
+      "category": "website",
+      "minMinor": 250000,
+      "maxMinor": 250000,
+      "scope": "Up to 5 pages; enhanced design and enquiry features.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "professional",
+      "name": "Professional",
+      "category": "website",
+      "minMinor": 300000,
+      "maxMinor": 550000,
+      "scope": "Up to 10 pages; custom UI/UX, content and enquiry management, analytics integration and enhanced SEO.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "business",
+      "name": "Business",
+      "category": "website",
+      "minMinor": 600000,
+      "maxMinor": 1200000,
+      "scope": "Professional features plus agreed business functionality, admin dashboard, quotation or booking workflow, integrations, security controls and staff training.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "enterprise",
+      "name": "Enterprise",
+      "category": "enterprise",
+      "minMinor": 1500000,
+      "maxMinor": 2000000,
+      "scope": "Custom architecture, integrations, automation, role-based access, security controls and implementation; scope agreed within the quotation cap.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "ecommerce",
+      "name": "E-commerce development",
+      "category": "software",
+      "minMinor": 450000,
+      "maxMinor": 2000000,
+      "scope": "Storefront and an agreed product/order workflow; payment provider and third-party charges confirmed in the final scope.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "software",
+      "name": "Custom software",
+      "category": "software",
+      "minMinor": 500000,
+      "maxMinor": 2000000,
+      "scope": "A bounded custom application scope with agreed users, workflows and delivery milestones.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "security-assessment",
+      "name": "Cybersecurity assessment",
+      "category": "security",
+      "minMinor": 100000,
+      "maxMinor": 2000000,
+      "scope": "An authorised, written assessment scope. Methods, systems, access permission and deliverables agreed before work.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "managed-security",
+      "name": "Managed cybersecurity",
+      "category": "security",
+      "minMinor": 75000,
+      "maxMinor": 2000000,
+      "scope": "Monthly agreed monitoring/support scope; coverage hours, access and incident responsibilities confirmed in writing.",
+      "billing": "MONTHLY",
+      "visible": true
+    },
+    {
+      "id": "automation",
+      "name": "AI automation",
+      "category": "automation",
+      "minMinor": 75000,
+      "maxMinor": 2000000,
+      "scope": "An agreed automation workflow, with human approval where needed; tool subscriptions excluded unless itemised.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "ai-assistant",
+      "name": "AI business assistants",
+      "category": "automation",
+      "minMinor": 250000,
+      "maxMinor": 2000000,
+      "scope": "An agreed assistant setup, data boundaries and escalation rules; usage subscriptions confirmed separately.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "maintenance",
+      "name": "Website maintenance",
+      "category": "care",
+      "minMinor": 15000,
+      "maxMinor": 2000000,
+      "scope": "Monthly agreed maintenance scope; included hours and exclusions confirmed.",
+      "billing": "MONTHLY",
+      "visible": true
+    },
+    {
+      "id": "hosting",
+      "name": "Website hosting",
+      "category": "cloud",
+      "minMinor": 60000,
+      "maxMinor": 2000000,
+      "scope": "Annual hosting plan; capacity, provider and support responsibilities confirmed.",
+      "billing": "ANNUAL",
+      "visible": true
+    },
+    {
+      "id": "email-setup",
+      "name": "Business email setup",
+      "category": "email",
+      "minMinor": 35000,
+      "maxMinor": 2000000,
+      "scope": "Once-off setup; mailbox subscriptions and domain registration separately itemised.",
+      "billing": "ONCE",
+      "visible": true
+    },
+    {
+      "id": "managed-email",
+      "name": "Managed business email",
+      "category": "email",
+      "minMinor": 10000,
+      "maxMinor": 2000000,
+      "scope": "Monthly per mailbox; provider, capacity and support scope confirmed.",
+      "billing": "MONTHLY",
+      "visible": true
+    },
+    {
+      "id": "consulting",
+      "name": "Technology consulting",
+      "category": "consulting",
+      "minMinor": 35000,
+      "maxMinor": 2000000,
+      "scope": "Per hour; agree the number of hours, objectives and deliverables.",
+      "billing": "HOURLY",
+      "visible": true
+    },
+    {
+      "id": "academy-membership",
+      "name": "Shadowroot Academy",
+      "category": "academy",
+      "minMinor": 9900,
+      "maxMinor": 2000000,
+      "scope": "Monthly learning membership enquiry; learning access, delivery format and availability confirmed before joining.",
+      "billing": "MONTHLY",
+      "visible": true
+    }
+  ],
+  "addons": [
+    {
+      "id": "email-setup",
+      "name": "Business email setup",
+      "unitMinor": 35000,
+      "billing": "ONCE"
+    },
+    {
+      "id": "extra-page",
+      "name": "Additional website page",
+      "unitMinor": 25000,
+      "billing": "ONCE"
+    },
+    {
+      "id": "seo",
+      "name": "Advanced SEO setup",
+      "unitMinor": 50000,
+      "billing": "ONCE"
+    },
+    {
+      "id": "chatbot",
+      "name": "AI chatbot setup",
+      "unitMinor": 150000,
+      "billing": "ONCE"
+    },
+    {
+      "id": "hosting",
+      "name": "Website hosting",
+      "unitMinor": 60000,
+      "billing": "ANNUAL"
+    },
+    {
+      "id": "mailbox",
+      "name": "Managed email / mailbox",
+      "unitMinor": 10000,
+      "billing": "MONTHLY"
+    },
+    {
+      "id": "maintenance",
+      "name": "Website maintenance",
+      "unitMinor": 15000,
+      "billing": "MONTHLY"
+    }
+  ],
+  "paymentPlans": [
+    {
+      "id": "FULL",
+      "name": "Full upfront",
+      "minimumMinor": 50000,
+      "shares": [
+        10000
+      ]
+    },
+    {
+      "id": "SPLIT",
+      "name": "50% upfront / 50% before launch",
+      "minimumMinor": 50000,
+      "shares": [
+        5000,
+        5000
+      ]
+    },
+    {
+      "id": "MILESTONES",
+      "name": "40% / 30% / 30% milestones",
+      "minimumMinor": 300000,
+      "shares": [
+        4000,
+        3000,
+        3000
+      ]
+    },
+    {
+      "id": "EXTENDED",
+      "name": "40% deposit + three monthly 20% instalments",
+      "minimumMinor": 500000,
+      "shares": [
+        4000,
+        2000,
+        2000,
+        2000
+      ]
+    }
+  ]
+}

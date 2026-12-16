@@ -1,0 +1,19 @@
+# Enquiry-to-proposal build — review before OS release
+
+The owner explicitly asked Codex to build assignment, scope/budget proposals and internal approval, then approved the supplied commercial prices and payment arrangements on 16 December 2026. Only owner/admin users handle the workflow. K500–K20,000 applies to the complete initial quotation, including selected first periods, itemised third-party costs and configured tax. Future renewals are separate. Website packages start at K1,000; a K500 starter scope is not supplied. Academy changes to a membership offer from K99/month; assessment and managed-security offers require written authorisation and agreed scope/coverage.
+
+The existing inbox is extended, not replaced. `Prepare / review proposal` opens `/dashboard/website-enquiries/{id}/proposal`. `/dashboard/commercial` manages the central internal catalogue. New authenticated API routes are `/api/v1/website-enquiries/{id}/proposal` and `/api/v1/commercial/catalogue`. The signed website intake endpoint and frozen payload remain unchanged. Public estimates arrive as untrusted text in the existing message and must be reviewed; official prices are recalculated server-side.
+
+Each save creates an immutable quotation revision, clears approval and rejects stale writes. Approval needs assigned active admin handling, future expiry, resolved pending costs and the existing privileged MFA policy. Standard schedules and eligibility are enforced; custom enterprise percentages must sum to 100%. Issued is an internal record and sends nothing automatically. Rejection, cancellation and expiry are available. Tenant isolation, raw runtime grants and immutable-history restrictions are part of additive migration `0012_commercial_proposals.sql`.
+
+Catalogue editing updates internal proposals only. Export the saved catalogue for reviewed publication to the public website's `commercial/catalogue.json`; no direct website database access or automatic public repricing is introduced. Catalogue version is recorded in every proposal snapshot.
+
+Verification: 39 unit and 29 isolated-PostgreSQL integration tests pass, with typecheck/lint and production build. A synthetic local browser fixture tests the actual React editors through mocked transport, including save/review/approval, edits clearing approval, catalogue updates and mobile layouts. Both new components pass representative axe scans. This does not verify an existing production login, existing production database migration state or live customer records. No live customer enquiry, payment or outbound notification was created.
+
+## Concrete release action requiring owner approval
+
+Review `packages/db/migrations/0012_commercial_proposals.sql` and the commercial module/UI changes, apply pending migrations in order with the existing migration process, and deploy the OS build. This is deliberately not executed yet: the supplied brief says, “Do not activate production payment processing or deploy irreversible changes without approval.” The new table migration persists schema changes, so the owner must approve this exact release step. The migration has already succeeded against isolated test databases.
+
+Antigravity should review the existing target's migration journal before rollout; this build does not assume that migration 0011 has reached every environment. Keep existing OS environment secrets and tenant routing intact. No website secret change is needed. Do not run a new real website submission as a smoke test without a separate need; the existing owner-confirmed receipt remains evidence of the unchanged bridge.
+
+Client acceptance, agreement snapshots, invoices, manual payment verification, client-scoped authentication/billing, reminder delivery and provider integrations belong to the subsequent billing phase. They are not represented as operational here. No messages or notifications have been sent to Antigravity or customers; this is a local coordination record.

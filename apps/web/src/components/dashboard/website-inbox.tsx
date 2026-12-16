@@ -625,6 +625,7 @@ export function WebsiteInbox({
                       ? "Saving Follow-Up…"
                       : "Save Follow-Up Record"}
                   </button>
+                  <Link className="rounded-lg border border-emerald-300 px-4 py-2 text-xs text-emerald-300" href={`/dashboard/website-enquiries/${e.id}/proposal`}>Prepare / review proposal</Link>
 
                   <button
                     type="button"

@@ -1,3 +1,4 @@
+import { requireCommercialAdmin } from "../commercial/index.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   tenantMemberships,
@@ -7,7 +8,7 @@ import {
   withTenantContext,
   type ShadowrootDb,
 } from "@shadowroot/db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { ConflictError, NotFoundError } from "../../errors.js";
 import { recordAuditEvent } from "../audit-logging/index.js";
@@ -361,7 +362,7 @@ export async function updateWebsiteEnquiry(
       actorRole: "authenticated",
     },
     async (tx) => {
-      await authorizeAction(tx, actor, "enquiries:write");
+      await requireCommercialAdmin(tx, actor);
 
       const [existing] = await tx
         .select()
@@ -386,14 +387,15 @@ export async function updateWebsiteEnquiry(
             and(
               eq(tenantMemberships.tenantId, actor.tenantId),
               eq(tenantMemberships.userId, parsed.assigneeUserId),
-              eq(tenantMemberships.status, "ACTIVE")
+              eq(tenantMemberships.status, "ACTIVE"),
+              inArray(tenantMemberships.role,["owner","admin"])
             )
           )
           .limit(1);
 
         if (!member) {
           throw new NotFoundError(
-            "Assigned handler must be an active member of this tenant."
+            "Assigned handler must be an active administrator of this tenant."
           );
         }
       }
