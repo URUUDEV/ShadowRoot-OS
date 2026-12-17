@@ -38,7 +38,10 @@ const StorageBaseSchema = z.object({
 
 const OtelBaseSchema = z.object({
   OTEL_SERVICE_NAME: z.string().min(2).default("shadowroot-os"),
-  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().default("http://127.0.0.1:4318"),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.preprocess(
+    (value) => typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().url().optional(),
+  ),
   OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
   OTEL_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
@@ -216,7 +219,9 @@ export function loadWebServerEnv(
     httpsUrls: [
       { name: "SUPABASE_URL", url: data.SUPABASE_URL },
       { name: "STORAGE_ENDPOINT", url: data.STORAGE_ENDPOINT },
-      { name: "OTEL_EXPORTER_OTLP_ENDPOINT", url: data.OTEL_EXPORTER_OTLP_ENDPOINT },
+      ...(data.OTEL_EXPORTER_OTLP_ENDPOINT
+        ? [{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", url: data.OTEL_EXPORTER_OTLP_ENDPOINT }]
+        : []),
     ],
     allUrlsToCheckForProdLeak: [
       { name: "DATABASE_URL", url: data.DATABASE_URL },
@@ -259,9 +264,10 @@ export function loadWorkerEnv(
     }
   }
 
-  const httpsUrls: Array<{ name: string; url: string }> = [
-    { name: "OTEL_EXPORTER_OTLP_ENDPOINT", url: data.OTEL_EXPORTER_OTLP_ENDPOINT },
-  ];
+  const httpsUrls: Array<{ name: string; url: string }> = [];
+  if (data.OTEL_EXPORTER_OTLP_ENDPOINT) {
+    httpsUrls.push({ name: "OTEL_EXPORTER_OTLP_ENDPOINT", url: data.OTEL_EXPORTER_OTLP_ENDPOINT });
+  }
   const allUrlsToCheckForProdLeak: Array<{ name: string; url: string }> = [
     { name: "WORKER_DATABASE_URL", url: data.WORKER_DATABASE_URL },
     { name: "REDIS_URL", url: data.REDIS_URL },
