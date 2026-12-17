@@ -168,10 +168,22 @@ async function runValidation(): Promise<void> {
   }
 }
 
+function connectionErrorCode(error: unknown): string | undefined {
+  let cause = error;
+  for (let depth = 0; depth < 4 && cause && typeof cause === "object"; depth++) {
+    if ("code" in cause && typeof cause.code === "string" &&
+        /^[A-Z0-9_]{2,40}$/.test(cause.code)) return cause.code;
+    cause = "cause" in cause ? cause.cause : undefined;
+  }
+  return undefined;
+}
+
 runValidation().catch((err) => {
+  const code = connectionErrorCode(err);
   console.error(
     "Deployment validation failed:",
     err instanceof Error ? err.message : err
   );
+  if (code) console.error("Underlying error code:", code);
   process.exit(1);
 });
