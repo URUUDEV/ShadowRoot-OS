@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { commercialCatalogues,enquiryProposals,proposalVersions,proposalAcceptances,websiteEnquiries,tenantMemberships,tenants,withTenantContext,type ShadowrootDb,type ShadowrootTx } from "@shadowroot/db";
-import { and,desc,eq,inArray } from "drizzle-orm";
+import { billingAccounts,commercialCatalogues,enquiryProposals,proposalVersions,proposalAcceptances,websiteEnquiries,tenantMemberships,tenants,withTenantContext,type ShadowrootDb,type ShadowrootTx } from "@shadowroot/db";
+import { and,desc,eq,inArray,ne } from "drizzle-orm";
 import { z } from "zod";
 import { ConflictError,ForbiddenError,NotFoundError,ValidationError } from "../../errors.js";
 import { authorizeAction,type ActorPrincipal } from "../permissions/index.js";
@@ -29,6 +29,29 @@ export async function saveCommercialCatalogue(db:ShadowrootDb,actor:ActorPrincip
  });
 }
 async function lockedEnquiry(tx:ShadowrootTx,actor:ActorPrincipal,id:string){const [e]=await tx.select().from(websiteEnquiries).where(and(eq(websiteEnquiries.tenantId,actor.tenantId),eq(websiteEnquiries.id,id))).for("update");if(!e)throw new NotFoundError("Enquiry not found.");return e;}
+async function reconcileBillingBeforeProposalChange(
+  tx: ShadowrootTx, tenantId: string, proposalId: string,
+) {
+  const accounts = await tx.select().from(billingAccounts).where(and(
+    eq(billingAccounts.tenantId, tenantId), eq(billingAccounts.proposalId, proposalId),
+  )).for("update");
+  if (accounts.some(account => !["AWAITING_ACCEPTANCE", "CANCELLED"].includes(account.status))) {
+    throw new ConflictError("Accepted quotations are locked. Use an amendment to change the agreed scope or schedule.");
+  }
+  await tx.update(billingAccounts).set({ status: "CANCELLED", emailEnabled: false }).where(and(
+    eq(billingAccounts.tenantId, tenantId), eq(billingAccounts.proposalId, proposalId),
+    eq(billingAccounts.status, "AWAITING_ACCEPTANCE"),
+  ));
+}
+
+async function hasPortalBilling(tx: ShadowrootTx, tenantId: string, proposalId: string) {
+  const [active] = await tx.select({ id: billingAccounts.id }).from(billingAccounts).where(and(
+    eq(billingAccounts.tenantId, tenantId), eq(billingAccounts.proposalId, proposalId),
+    ne(billingAccounts.status, "CANCELLED"),
+  )).limit(1);
+  return !!active;
+}
+
 async function findAcceptance(tx: ShadowrootTx, tenantId: string, proposalId: string) {
   const [record] = await tx.select().from(proposalAcceptances).where(and(
     eq(proposalAcceptances.tenantId, tenantId),
@@ -43,7 +66,8 @@ export async function getEnquiryProposal(db:ShadowrootDb,actor:ActorPrincipal,en
  const [proposal]=await tx.select().from(enquiryProposals).where(and(eq(enquiryProposals.tenantId,actor.tenantId),eq(enquiryProposals.enquiryId,enquiryId)));
  const versions=proposal?await tx.select().from(proposalVersions).where(and(eq(proposalVersions.tenantId,actor.tenantId),eq(proposalVersions.proposalId,proposal.id))).orderBy(desc(proposalVersions.revision)):[];
  const acceptance = proposal ? await findAcceptance(tx, actor.tenantId, proposal.id) : null;
- return{enquiry,proposal:proposal??null,versions,acceptance,catalogue:await catalogue(tx,actor.tenantId)};
+ const portalIssued = proposal ? await hasPortalBilling(tx, actor.tenantId, proposal.id) : false;
+ return{enquiry,proposal:proposal??null,versions,acceptance,portalIssued,catalogue:await catalogue(tx,actor.tenantId)};
  });
 }
 export async function saveEnquiryProposal(db:ShadowrootDb,actor:ActorPrincipal,enquiryId:string,input:unknown){
@@ -54,6 +78,7 @@ export async function saveEnquiryProposal(db:ShadowrootDb,actor:ActorPrincipal,e
  if((existing?.revision??0)!==p.expectedRevision)throw new ConflictError("Proposal changed. Reload before saving.");
  if (existing && await findAcceptance(tx, actor.tenantId, existing.id)) throw new ConflictError("An accepted proposal cannot be revised.");
  let snapshot;try{snapshot=calculateProposal(p.proposal,await catalogue(tx,actor.tenantId));}catch(error){throw new ValidationError(error instanceof Error?error.message:"Invalid proposal.");}
+ if (existing) await reconcileBillingBeforeProposalChange(tx, actor.tenantId, existing.id);
  const revision=(existing?.revision??0)+1,id=existing?.id??randomUUID();
  const changes={revision,status:"DRAFT" as const,approvedRevision:null,approvedBy:null,approvedAt:null,updatedAt:new Date()};
  const [proposal]=existing?await tx.update(enquiryProposals).set(changes).where(and(eq(enquiryProposals.tenantId,actor.tenantId),eq(enquiryProposals.id,id))).returning():await tx.insert(enquiryProposals).values({id,tenantId:actor.tenantId,enquiryId,reference:`QUO-${id.toUpperCase()}`,...changes}).returning();
@@ -81,6 +106,7 @@ export async function transitionEnquiryProposal(db:ShadowrootDb,actor:ActorPrinc
   if(p.status==="ISSUED"&&current.approvedRevision!==current.revision)throw new ConflictError("Approval does not match the current revision.");
  }
  if(p.status==="EXPIRED"&&expires>Date.now())throw new ConflictError("Quotation has not expired.");
+ if (p.status === "CANCELLED" || p.status === "EXPIRED") await reconcileBillingBeforeProposalChange(tx, actor.tenantId, current.id);
  const approved=p.status==="APPROVED"||p.status==="ISSUED";
  const [updated]=await tx.update(enquiryProposals).set({status:p.status,approvedRevision:approved?current.revision:null,approvedBy:approved?(current.approvedBy??actor.userId!):null,approvedAt:approved?(current.approvedAt??new Date()):null,updatedAt:new Date()}).where(and(eq(enquiryProposals.tenantId,actor.tenantId),eq(enquiryProposals.id,current.id))).returning();
  await recordAuditEvent(tx,{tenantId:actor.tenantId,actorType:"user",actorId:actor.userId!,eventType:"commercial.proposal_status_changed",targetType:"enquiry_proposal",targetId:current.id,metadata:{revision:current.revision,from:current.status,to:p.status}});return updated;
@@ -119,6 +145,9 @@ export async function recordProposalAcceptance(
       throw new ConflictError("Reload the current issued proposal before recording acceptance.");
     }
 
+    if (await hasPortalBilling(tx, actor.tenantId, proposal.id)) {
+      throw new ConflictError("This quotation must be accepted through the client billing workspace.");
+    }
     const existing = await findAcceptance(tx, actor.tenantId, proposal.id);
     if (existing) {
       if (existing.acceptedAt.getTime() === acceptedAt.getTime() &&

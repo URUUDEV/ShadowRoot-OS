@@ -35,10 +35,13 @@ interface NavItem {
   href: string;
   group: "Operations" | "Workforce & Delivery" | "Platform & Governance";
   sprint1: boolean;
+  adminOnly?: boolean;
   icon: LucideIcon;
 }
 
 export const DASHBOARD_NAV_ITEMS: ReadonlyArray<NavItem> = [
+  {label:"Client billing",href:"/dashboard/billing",group:"Operations",sprint1:true,icon:Briefcase,adminOnly:true},
+  {label:"Commercial catalogue",href:"/dashboard/commercial",group:"Operations",sprint1:true,icon:Briefcase,adminOnly:true},
   {
     label: "Website enquiries",
     href: "/dashboard/website-enquiries",
@@ -222,7 +225,7 @@ export function DashboardShell({
               {group}
             </p>
             <ul className="space-y-0.5">
-              {DASHBOARD_NAV_ITEMS.filter((i) => i.group === group).map(
+              {DASHBOARD_NAV_ITEMS.filter((i) => i.group === group && (!i.adminOnly || ["owner","admin"].includes(session.role))).map(
                 (item) => {
                   const active = pathname === item.href;
                   const Icon = item.icon;
@@ -339,7 +342,7 @@ export function DashboardShell({
 
           <div className="flex items-center gap-3">
             <CommandPalette
-              items={DASHBOARD_NAV_ITEMS.map(({ label, href, group, sprint1 }) => ({
+              items={DASHBOARD_NAV_ITEMS.filter(i=>!i.adminOnly||["owner","admin"].includes(session.role)).map(({ label, href, group, sprint1 }) => ({
                 label,
                 href,
                 group,

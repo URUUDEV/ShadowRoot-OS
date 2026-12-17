@@ -18,3 +18,5 @@ export * from "./modules/engineering/index.js";
 export * from "./modules/reports/index.js";
 export * from "./modules/integrations/index.js";
 export * from "./modules/commercial/index.js";
+export * from "./modules/billing/index.js";
+export * from "./modules/billing/mail.js";

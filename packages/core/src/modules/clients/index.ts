@@ -1,4 +1,6 @@
+import {requireCommercialAdmin} from "../commercial/index.js";
 import {
+  billingAccounts,
   clients,
   departments,
   projects,
@@ -424,6 +426,7 @@ export async function updateProjectStatus(
         enforceMfaPolicy: false,
       });
 
+      if(parsed.status==="ACTIVE"||parsed.status==="COMPLETED"){const [project]=await tx.select({controlled:projects.billingControlled}).from(projects).where(and(eq(projects.tenantId,actor.tenantId),eq(projects.id,parsed.projectId)));if(project?.controlled)await requireCommercialAdmin(tx,actor,true);const linked=await tx.select({status:billingAccounts.status}).from(billingAccounts).where(and(eq(billingAccounts.tenantId,actor.tenantId),eq(billingAccounts.projectId,parsed.projectId)));if(linked.some(a=>a.status!=="CANCELLED"&&a.status!==parsed.status))throw new ConflictError("Use the billing workflow to verify the deposit/agreement or reconcile final payments before changing this project state.");}
       const [updated] = await tx
         .update(projects)
         .set({ status: parsed.status, updatedAt: new Date() })
