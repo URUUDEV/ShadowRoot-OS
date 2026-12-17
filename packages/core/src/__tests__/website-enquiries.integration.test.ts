@@ -131,7 +131,7 @@ describe("Website intake v1 and operator inbox", () => {
 
   it("verifies raw-body HMAC (UTF-8 key + Unicode/whitespace) and rejects bad/stale/ms/unprefixed signatures", async () => {
     const payload = makePayload({
-      fullName: "Zoë Müller — Ops",
+      fullName: "Zo� M�ller - Ops",
       message: "Need Unicode-safe   HMAC verification over exact raw JSON bytes.",
     });
     // Non-canonical whitespace formatting preserved in exact raw bytes
@@ -355,7 +355,7 @@ describe("Website intake v1 and operator inbox", () => {
         { ...actor, tenantId: otherTenant },
         { id: rows[0]!.id, status: "CONTACTED" }
       )
-    ).rejects.toMatchObject({ statusCode: 404 });
+    ).rejects.toMatchObject({ statusCode: 403 });
 
     await updateWebsiteEnquiry(handle.db, actor, {
       id: rows[0]!.id,

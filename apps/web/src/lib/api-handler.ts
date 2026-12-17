@@ -29,7 +29,7 @@ export function withApiHandler(
     session: AuthenticatedSession;
     actor: ActorPrincipal;
   }) => Promise<NextResponse>,
-  options?: { maxRequestsPerMinute?: number }
+  options?: { maxRequestsPerMinute?: number; redactErrorDetails?: boolean }
 ) {
   return async function routeHandler(request: NextRequest): Promise<NextResponse> {
     const correlationId = crypto.randomUUID();
@@ -93,10 +93,25 @@ export function withApiHandler(
         );
       }
 
+      const cause = error instanceof Error ? error.cause : undefined;
+      const databaseCode =
+        cause && typeof cause === "object" && "code" in cause &&
+        typeof cause.code === "string" && /^[0-9A-Z]{5}$/.test(cause.code)
+          ? cause.code
+          : undefined;
+      const databaseConstraint =
+        cause && typeof cause === "object" && "constraint_name" in cause &&
+        typeof cause.constraint_name === "string" &&
+        /^agents_sprint[12]_[a-z_]+_chk$/.test(cause.constraint_name)
+          ? cause.constraint_name
+          : undefined;
+
       logger.error("Unhandled API error", {
+        databaseCode,
+        databaseConstraint,
         correlationId,
         path: request.nextUrl.pathname,
-        error: error instanceof Error ? error.message : "unknown",
+        error: error instanceof Error ? (options?.redactErrorDetails ? error.name : error.message) : "unknown",
       });
 
       // Never leak stack traces, SQL strings, or secret values to clients

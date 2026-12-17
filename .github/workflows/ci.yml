@@ -78,6 +78,34 @@ jobs:
           psql "$DATABASE_DIRECT_URL" -f infra/docker/postgres-init/01-roles.sql
           npm run db:migrate
 
+      - name: Verify runtime migration repairs the legacy database lock
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://postgres:ci_postgres_password@127.0.0.1:5432/shadowroot_test?sslmode=disable
+        run: |
+          psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          ALTER TABLE public.agents
+            ADD CONSTRAINT agents_sprint1_runtime_disabled_chk
+            CHECK (is_runtime_enabled = false);
+          \i packages/db/migrations/0013_reconcile_agent_runtime_constraint.sql
+          DO $runtime_check$
+          BEGIN
+            IF EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conrelid = 'public.agents'::regclass
+                AND conname = 'agents_sprint1_runtime_disabled_chk'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conrelid = 'public.agents'::regclass
+                AND conname = 'agents_sprint2_controlled_autonomy_chk'
+                AND convalidated
+            ) THEN
+              RAISE EXCEPTION 'Controlled runtime constraints were not reconciled';
+            END IF;
+          END $runtime_check$;
+          ROLLBACK;
+          SQL
+
       - name: Run unit and integration test suites
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://postgres:ci_postgres_password@127.0.0.1:5432/shadowroot_test?sslmode=disable

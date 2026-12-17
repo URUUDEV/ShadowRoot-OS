@@ -18,7 +18,7 @@ export default async function WebsiteEnquiriesPage() {
   ]);
 
   const activeMembers = members
-    .filter((m) => m.status === "ACTIVE")
+    .filter((m) => m.status === "ACTIVE" && (m.role === "owner" || m.role === "admin"))
     .map((m) => ({
       userId: m.userId,
       label: m.fullName

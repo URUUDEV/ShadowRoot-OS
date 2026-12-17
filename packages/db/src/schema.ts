@@ -1201,3 +1201,31 @@ export const tenantIntegrations = pgTable(
     index("tenant_integrations_user_idx").on(table.configuredByUserId),
   ]
 );
+
+// Admin-managed commercial catalogue and immutable proposal snapshots.
+export const commercialCatalogues = pgTable('commercial_catalogues', {
+ tenantId: uuid('tenant_id').primaryKey().references(()=>tenants.id,{onDelete:'restrict'}),
+ version:integer('version').notNull(), document:jsonb('document').$type<Record<string,unknown>>().notNull(),
+ updatedBy:uuid('updated_by').notNull().references(()=>users.id),updatedAt:timestamp('updated_at',{withTimezone:true}).notNull().defaultNow(),
+});
+export const enquiryProposals = pgTable('enquiry_proposals', {
+ id:uuid('id').primaryKey().defaultRandom(),tenantId:uuid('tenant_id').notNull().references(()=>tenants.id,{onDelete:'restrict'}),
+ enquiryId:uuid('enquiry_id').notNull().references(()=>websiteEnquiries.id,{onDelete:'restrict'}), reference:text('reference').notNull(),
+ revision:integer('revision').notNull(),status:text('status',{enum:['DRAFT','SUBMITTED','UNDER_REVIEW','APPROVED','ISSUED','REJECTED','EXPIRED','CANCELLED']}).notNull().default('DRAFT'),
+ approvedRevision:integer('approved_revision'),approvedBy:uuid('approved_by').references(()=>users.id),approvedAt:timestamp('approved_at',{withTimezone:true}),
+ updatedAt:timestamp('updated_at',{withTimezone:true}).notNull().defaultNow(),
+},t=>[uniqueIndex('enquiry_proposals_enquiry_uq').on(t.tenantId,t.enquiryId),uniqueIndex('enquiry_proposals_ref_uq').on(t.reference)]);
+export const proposalVersions = pgTable('proposal_versions', {
+ id:uuid('id').primaryKey().defaultRandom(),tenantId:uuid('tenant_id').notNull().references(()=>tenants.id,{onDelete:'restrict'}),proposalId:uuid('proposal_id').notNull().references(()=>enquiryProposals.id,{onDelete:'restrict'}),
+ revision:integer('revision').notNull(),snapshot:jsonb('snapshot').$type<Record<string,unknown>>().notNull(),createdBy:uuid('created_by').notNull().references(()=>users.id),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+},t=>[uniqueIndex('proposal_versions_revision_uq').on(t.proposalId,t.revision),index('proposal_versions_tenant_idx').on(t.tenantId)]);
+
+export const proposalAcceptances = pgTable("proposal_acceptances", {
+  proposalId: uuid("proposal_id").primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  revision: integer("revision").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull(),
+  evidenceReference: text("evidence_reference").notNull(),
+  recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+});

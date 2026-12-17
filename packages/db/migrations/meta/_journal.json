@@ -85,6 +85,27 @@
       "when": 1797338834989,
       "tag": "0011_website_enquiry_followup_workflow",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797425234989,
+      "tag": "0012_commercial_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797511634989,
+      "tag": "0013_reconcile_agent_runtime_constraint",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797598034989,
+      "tag": "0014_proposal_acceptance",
+      "breakpoints": true
     }
   ]
 }
