@@ -43,6 +43,16 @@ describe("@shadowroot/config security invariants", () => {
     expect(loadWorkerEnv(env).APP_ENV).toBe("staging");
   });
 
+  it("allows a missing collector and requires HTTPS when one is configured", () => {
+    for (const load of [loadWebServerEnv, loadWorkerEnv]) {
+      expect(load(makeBaseEnv({ OTEL_EXPORTER_OTLP_ENDPOINT: "" })).OTEL_EXPORTER_OTLP_ENDPOINT)
+        .toBeUndefined();
+      expect(() => load(makeBaseEnv({
+        OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel.staging.internal:4318",
+      }))).toThrow(SecurityConfigurationError);
+    }
+  });
+
   it("rejects service_role JWT inside NEXT_PUBLIC_*", () => {
     const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
     const payload = Buffer.from(JSON.stringify({ role: "service_role" })).toString("base64url");
