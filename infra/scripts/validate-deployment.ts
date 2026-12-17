@@ -168,6 +168,26 @@ async function runValidation(): Promise<void> {
   }
 }
 
+function connectionFailureKind(error: unknown): string | undefined {
+  let cause = error;
+  for (let depth = 0; depth < 4 && cause && typeof cause === "object"; depth++) {
+    if ("message" in cause && typeof cause.message === "string") {
+      const message = cause.message;
+      if (/tenant or user not found|tenant not found|user not found/i.test(message)) return "pooler-tenant-or-role-not-found";
+      if (/password authentication failed|wrong password|authentication failed|invalid password/i.test(message)) return "authentication-failed";
+      if (/cannot log in|not permitted to log in|login is disabled/i.test(message)) return "role-login-disabled";
+      if (/ssl|certificate|tls/i.test(message)) return "tls-failure";
+      if (/timeout|timed out/i.test(message)) return "connection-timeout";
+      if (/connection refused|network is unreachable/i.test(message)) return "network-unreachable";
+      if (/no more connections allowed|max client connections|too many connections/i.test(message)) return "pooler-connection-limit";
+      if (/invalid user|invalid role|invalid tenant/i.test(message)) return "pooler-identity-invalid";
+      if (/query_wait_timeout|backend connection|pooler error/i.test(message)) return "pooler-backend-error";
+    }
+    cause = "cause" in cause ? cause.cause : undefined;
+  }
+  return undefined;
+}
+
 function connectionErrorCode(error: unknown): string | undefined {
   let cause = error;
   for (let depth = 0; depth < 4 && cause && typeof cause === "object"; depth++) {
@@ -185,5 +205,7 @@ runValidation().catch((err) => {
     err instanceof Error ? err.message : err
   );
   if (code) console.error("Underlying error code:", code);
+  const kind = connectionFailureKind(err);
+  if (kind) console.error("Connection failure category:", kind);
   process.exit(1);
 });
