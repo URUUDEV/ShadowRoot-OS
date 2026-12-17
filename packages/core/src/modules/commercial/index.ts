@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { commercialCatalogues,enquiryProposals,proposalVersions,websiteEnquiries,tenantMemberships,tenants,withTenantContext,type ShadowrootDb,type ShadowrootTx } from "@shadowroot/db";
+import { commercialCatalogues,enquiryProposals,proposalVersions,proposalAcceptances,websiteEnquiries,tenantMemberships,tenants,withTenantContext,type ShadowrootDb,type ShadowrootTx } from "@shadowroot/db";
 import { and,desc,eq,inArray } from "drizzle-orm";
 import { z } from "zod";
 import { ConflictError,ForbiddenError,NotFoundError,ValidationError } from "../../errors.js";
@@ -29,12 +29,21 @@ export async function saveCommercialCatalogue(db:ShadowrootDb,actor:ActorPrincip
  });
 }
 async function lockedEnquiry(tx:ShadowrootTx,actor:ActorPrincipal,id:string){const [e]=await tx.select().from(websiteEnquiries).where(and(eq(websiteEnquiries.tenantId,actor.tenantId),eq(websiteEnquiries.id,id))).for("update");if(!e)throw new NotFoundError("Enquiry not found.");return e;}
+async function findAcceptance(tx: ShadowrootTx, tenantId: string, proposalId: string) {
+  const [record] = await tx.select().from(proposalAcceptances).where(and(
+    eq(proposalAcceptances.tenantId, tenantId),
+    eq(proposalAcceptances.proposalId, proposalId),
+  ));
+  return record ?? null;
+}
+
 export async function getEnquiryProposal(db:ShadowrootDb,actor:ActorPrincipal,enquiryId:string){
  z.uuid().parse(enquiryId);return context(db,actor,async tx=>{await requireCommercialAdmin(tx,actor);
  const [enquiry]=await tx.select().from(websiteEnquiries).where(and(eq(websiteEnquiries.tenantId,actor.tenantId),eq(websiteEnquiries.id,enquiryId))).limit(1);if(!enquiry)throw new NotFoundError("Enquiry not found.");
  const [proposal]=await tx.select().from(enquiryProposals).where(and(eq(enquiryProposals.tenantId,actor.tenantId),eq(enquiryProposals.enquiryId,enquiryId)));
  const versions=proposal?await tx.select().from(proposalVersions).where(and(eq(proposalVersions.tenantId,actor.tenantId),eq(proposalVersions.proposalId,proposal.id))).orderBy(desc(proposalVersions.revision)):[];
- return{enquiry,proposal:proposal??null,versions,catalogue:await catalogue(tx,actor.tenantId)};
+ const acceptance = proposal ? await findAcceptance(tx, actor.tenantId, proposal.id) : null;
+ return{enquiry,proposal:proposal??null,versions,acceptance,catalogue:await catalogue(tx,actor.tenantId)};
  });
 }
 export async function saveEnquiryProposal(db:ShadowrootDb,actor:ActorPrincipal,enquiryId:string,input:unknown){
@@ -43,6 +52,7 @@ export async function saveEnquiryProposal(db:ShadowrootDb,actor:ActorPrincipal,e
  if(e.isVerificationTest||["SPAM","CLOSED"].includes(e.status))throw new ConflictError("Only active customer enquiries can have proposals.");
  const [existing]=await tx.select().from(enquiryProposals).where(and(eq(enquiryProposals.tenantId,actor.tenantId),eq(enquiryProposals.enquiryId,enquiryId)));
  if((existing?.revision??0)!==p.expectedRevision)throw new ConflictError("Proposal changed. Reload before saving.");
+ if (existing && await findAcceptance(tx, actor.tenantId, existing.id)) throw new ConflictError("An accepted proposal cannot be revised.");
  let snapshot;try{snapshot=calculateProposal(p.proposal,await catalogue(tx,actor.tenantId));}catch(error){throw new ValidationError(error instanceof Error?error.message:"Invalid proposal.");}
  const revision=(existing?.revision??0)+1,id=existing?.id??randomUUID();
  const changes={revision,status:"DRAFT" as const,approvedRevision:null,approvedBy:null,approvedAt:null,updatedAt:new Date()};
@@ -58,6 +68,7 @@ export async function transitionEnquiryProposal(db:ShadowrootDb,actor:ActorPrinc
  return context(db,actor,async tx=>{await requireCommercialAdmin(tx,actor,true);const e=await lockedEnquiry(tx,actor,enquiryId);if(e.isVerificationTest||["SPAM","CLOSED"].includes(e.status))throw new ConflictError("This enquiry is not active.");
  const [current]=await tx.select().from(enquiryProposals).where(and(eq(enquiryProposals.tenantId,actor.tenantId),eq(enquiryProposals.enquiryId,enquiryId)));
  if(!current)throw new NotFoundError("Proposal not found.");if(current.revision!==p.expectedRevision||current.status!==p.expectedStatus)throw new ConflictError("Proposal changed. Reload before deciding.");
+ if (await findAcceptance(tx, actor.tenantId, current.id)) throw new ConflictError("An accepted proposal cannot change status.");
  if(!transitions[current.status]?.includes(p.status))throw new ConflictError("Invalid proposal transition.");
  const [version]=await tx.select().from(proposalVersions).where(and(eq(proposalVersions.tenantId,actor.tenantId),eq(proposalVersions.proposalId,current.id),eq(proposalVersions.revision,current.revision)));
  if(!version)throw new ConflictError("Proposal snapshot missing.");
@@ -74,4 +85,75 @@ export async function transitionEnquiryProposal(db:ShadowrootDb,actor:ActorPrinc
  const [updated]=await tx.update(enquiryProposals).set({status:p.status,approvedRevision:approved?current.revision:null,approvedBy:approved?(current.approvedBy??actor.userId!):null,approvedAt:approved?(current.approvedAt??new Date()):null,updatedAt:new Date()}).where(and(eq(enquiryProposals.tenantId,actor.tenantId),eq(enquiryProposals.id,current.id))).returning();
  await recordAuditEvent(tx,{tenantId:actor.tenantId,actorType:"user",actorId:actor.userId!,eventType:"commercial.proposal_status_changed",targetType:"enquiry_proposal",targetId:current.id,metadata:{revision:current.revision,from:current.status,to:p.status}});return updated;
  });
+}
+
+const AcceptanceInputSchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  acceptedAt: z.iso.datetime(),
+  evidenceReference: z.string().trim().min(1).max(300),
+}).strict();
+
+export async function recordProposalAcceptance(
+  db: ShadowrootDb,
+  actor: ActorPrincipal,
+  enquiryId: string,
+  input: unknown,
+) {
+  z.uuid().parse(enquiryId);
+  const details = AcceptanceInputSchema.parse(input);
+  const acceptedAt = new Date(details.acceptedAt);
+
+  return context(db, actor, async (tx) => {
+    await requireCommercialAdmin(tx, actor, true);
+    const enquiry = await lockedEnquiry(tx, actor, enquiryId);
+    if (enquiry.isVerificationTest || ["SPAM", "CLOSED"].includes(enquiry.status)) {
+      throw new ConflictError("Only active customer enquiries can record acceptance.");
+    }
+
+    const [proposal] = await tx.select().from(enquiryProposals).where(and(
+      eq(enquiryProposals.tenantId, actor.tenantId),
+      eq(enquiryProposals.enquiryId, enquiryId),
+    ));
+    if (!proposal) throw new NotFoundError("Proposal not found.");
+    if (proposal.revision !== details.expectedRevision || proposal.status !== "ISSUED") {
+      throw new ConflictError("Reload the current issued proposal before recording acceptance.");
+    }
+
+    const existing = await findAcceptance(tx, actor.tenantId, proposal.id);
+    if (existing) {
+      if (existing.acceptedAt.getTime() === acceptedAt.getTime() &&
+          existing.evidenceReference === details.evidenceReference) return existing;
+      throw new ConflictError("Acceptance has already been recorded.");
+    }
+
+    const [version] = await tx.select().from(proposalVersions).where(and(
+      eq(proposalVersions.tenantId, actor.tenantId),
+      eq(proposalVersions.proposalId, proposal.id),
+      eq(proposalVersions.revision, proposal.revision),
+    ));
+    if (!version) throw new ConflictError("Proposal snapshot missing.");
+    const expiresAt = new Date(ProposalInputSchema.parse(version.snapshot.input).expiresAt);
+    if (acceptedAt < proposal.updatedAt || acceptedAt >= expiresAt || acceptedAt > new Date()) {
+      throw new ValidationError("Acceptance must occur after issue, before expiry, and at or before the current time.");
+    }
+
+    const [record] = await tx.insert(proposalAcceptances).values({
+      tenantId: actor.tenantId,
+      proposalId: proposal.id,
+      revision: proposal.revision,
+      acceptedAt,
+      evidenceReference: details.evidenceReference,
+      recordedBy: actor.userId!,
+    }).returning();
+    await recordAuditEvent(tx, {
+      tenantId: actor.tenantId,
+      actorType: "user",
+      actorId: actor.userId!,
+      eventType: "commercial.proposal_acceptance_recorded",
+      targetType: "enquiry_proposal",
+      targetId: proposal.id,
+      metadata: { revision: proposal.revision, acceptedAt: acceptedAt.toISOString() },
+    });
+    return record!;
+  });
 }

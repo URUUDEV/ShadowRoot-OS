@@ -1219,3 +1219,13 @@ export const proposalVersions = pgTable('proposal_versions', {
  id:uuid('id').primaryKey().defaultRandom(),tenantId:uuid('tenant_id').notNull().references(()=>tenants.id,{onDelete:'restrict'}),proposalId:uuid('proposal_id').notNull().references(()=>enquiryProposals.id,{onDelete:'restrict'}),
  revision:integer('revision').notNull(),snapshot:jsonb('snapshot').$type<Record<string,unknown>>().notNull(),createdBy:uuid('created_by').notNull().references(()=>users.id),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
 },t=>[uniqueIndex('proposal_versions_revision_uq').on(t.proposalId,t.revision),index('proposal_versions_tenant_idx').on(t.tenantId)]);
+
+export const proposalAcceptances = pgTable("proposal_acceptances", {
+  proposalId: uuid("proposal_id").primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  revision: integer("revision").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull(),
+  evidenceReference: text("evidence_reference").notNull(),
+  recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+});
