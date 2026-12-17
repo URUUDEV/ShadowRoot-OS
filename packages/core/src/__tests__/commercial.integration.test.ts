@@ -3,7 +3,7 @@ import postgres from "postgres";
 import { randomUUID } from "node:crypto";
 import { createAppDbClient,withTenantContext,proposalVersions } from "@shadowroot/db";
 import { startPostgresTestCluster,type PostgresTestCluster } from "../../../db/src/__tests__/pg-test-harness.js";
-import { saveEnquiryProposal,getEnquiryProposal,transitionEnquiryProposal,saveCommercialCatalogue,DEFAULT_CATALOGUE,type ActorPrincipal } from "../index.js";
+import { saveEnquiryProposal,getEnquiryProposal,transitionEnquiryProposal,recordProposalAcceptance,saveCommercialCatalogue,DEFAULT_CATALOGUE,type ActorPrincipal } from "../index.js";
 describe("Admin enquiry proposals, immutable versions and tenant isolation",()=>{
  let cluster:PostgresTestCluster,db:ReturnType<typeof createAppDbClient>;
  const tenant=randomUUID(),other=randomUUID(),user=randomUUID(),otherUser=randomUUID(),viewer=randomUUID(),enquiry=randomUUID();
@@ -16,4 +16,23 @@ describe("Admin enquiry proposals, immutable versions and tenant isolation",()=>
  it("requires review then MFA approval, preserves issued snapshot and clears approval on any revision",async()=>{let s="DRAFT";for(const status of ["SUBMITTED","UNDER_REVIEW"] as const){await transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:2,expectedStatus:s,status});s=status;}await expect(transitionEnquiryProposal(db.db,{...actor,aal:"aal1"},enquiry,{expectedRevision:2,expectedStatus:s,status:"APPROVED"})).rejects.toThrow(/MFA/);await transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:2,expectedStatus:s,status:"APPROVED"});await transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:2,expectedStatus:"APPROVED",status:"ISSUED"});await saveEnquiryProposal(db.db,actor,enquiry,{expectedRevision:2,proposal:{...proposal,scope:"Revised website scope with a different agreed delivery boundary."}});const result=await getEnquiryProposal(db.db,actor,enquiry);expect(result.proposal?.status).toBe("DRAFT");expect(result.proposal?.approvedRevision).toBeNull();expect(result.versions[1]?.snapshot.input).toEqual(proposal);await expect(withTenantContext(db.db,{tenantId:tenant,userId:user,actorRole:"authenticated"},tx=>tx.update(proposalVersions).set({revision:99}))).rejects.toThrow();});
  it("blocks unresolved costs and expired quotation approval",async()=>{await saveEnquiryProposal(db.db,actor,enquiry,{expectedRevision:3,proposal:{...proposal,pendingCosts:"Domain registration price to confirm"}});await transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:4,expectedStatus:"DRAFT",status:"SUBMITTED"});await transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:4,expectedStatus:"SUBMITTED",status:"UNDER_REVIEW"});await expect(transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:4,expectedStatus:"UNDER_REVIEW",status:"APPROVED"})).rejects.toThrow(/pending/);await saveEnquiryProposal(db.db,actor,enquiry,{expectedRevision:4,proposal:{...proposal,expiresAt:"2020-01-01T00:00:00.000Z"}});await transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:5,expectedStatus:"DRAFT",status:"SUBMITTED"});await transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:5,expectedStatus:"SUBMITTED",status:"UNDER_REVIEW"});await expect(transitionEnquiryProposal(db.db,actor,enquiry,{expectedRevision:5,expectedStatus:"UNDER_REVIEW",status:"APPROVED"})).rejects.toThrow(/expired/);});
  it("versions catalogue changes and rejects stale writes without modifying old proposal prices",async()=>{const c=await saveCommercialCatalogue(db.db,actor,{expectedVersion:1,catalogue:DEFAULT_CATALOGUE});expect(c.version).toBe(2);await expect(saveCommercialCatalogue(db.db,actor,{expectedVersion:1,catalogue:DEFAULT_CATALOGUE})).rejects.toThrow(/changed/);expect((await getEnquiryProposal(db.db,actor,enquiry)).versions[0]?.snapshot.catalogueVersion).toBe(1);});
+
+ it("records an issued revision once and blocks edits after acceptance", async () => {
+  await saveEnquiryProposal(db.db, actor, enquiry, { expectedRevision: 5, proposal });
+  let expectedStatus = "DRAFT";
+  for (const status of ["SUBMITTED", "UNDER_REVIEW", "APPROVED", "ISSUED"] as const) {
+   await transitionEnquiryProposal(db.db, actor, enquiry, { expectedRevision: 6, expectedStatus, status });
+   expectedStatus = status;
+  }
+  const input = { expectedRevision: 6, acceptedAt: new Date().toISOString(), evidenceReference: "Written confirmation 42" };
+  await expect(recordProposalAcceptance(db.db, { ...actor, aal: "aal1" }, enquiry, input)).rejects.toThrow(/MFA/);
+  await expect(recordProposalAcceptance(db.db, actor, enquiry, { ...input, expectedRevision: 5 })).rejects.toThrow(/issued/);
+  const recorded = await recordProposalAcceptance(db.db, actor, enquiry, input);
+  expect(recorded.revision).toBe(6);
+  expect(await recordProposalAcceptance(db.db, actor, enquiry, input)).toEqual(recorded);
+  await expect(recordProposalAcceptance(db.db, actor, enquiry, { ...input, evidenceReference: "Different reference" })).rejects.toThrow(/already/);
+  expect((await getEnquiryProposal(db.db, actor, enquiry)).acceptance).toEqual(recorded);
+  await expect(saveEnquiryProposal(db.db, actor, enquiry, { expectedRevision: 6, proposal })).rejects.toThrow(/cannot be revised/);
+  await expect(transitionEnquiryProposal(db.db, actor, enquiry, { expectedRevision: 6, expectedStatus: "ISSUED", status: "CANCELLED" })).rejects.toThrow(/cannot change status/);
+ });
 });
