@@ -10,7 +10,7 @@ export async function register(): Promise<void> {
       serviceName: process.env.OTEL_SERVICE_NAME ?? "shadowroot-web",
       environment: appEnv,
       otlpEndpoint:
-        process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "http://127.0.0.1:4318",
+        process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() || undefined,
     });
   }
 }
