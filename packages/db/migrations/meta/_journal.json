@@ -99,6 +99,13 @@
       "when": 1797511634989,
       "tag": "0013_reconcile_agent_runtime_constraint",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797598034989,
+      "tag": "0014_proposal_acceptance",
+      "breakpoints": true
     }
   ]
 }
