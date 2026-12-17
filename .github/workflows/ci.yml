@@ -88,7 +88,7 @@ jobs:
             ADD CONSTRAINT agents_sprint1_runtime_disabled_chk
             CHECK (is_runtime_enabled = false);
           \i packages/db/migrations/0013_reconcile_agent_runtime_constraint.sql
-          DO $
+          DO $runtime_check$
           BEGIN
             IF EXISTS (
               SELECT 1 FROM pg_constraint
@@ -102,7 +102,7 @@ jobs:
             ) THEN
               RAISE EXCEPTION 'Controlled runtime constraints were not reconciled';
             END IF;
-          END $;
+          END $runtime_check$;
           ROLLBACK;
           SQL
 
