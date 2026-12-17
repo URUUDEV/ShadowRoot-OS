@@ -23,7 +23,7 @@ export interface ObservabilityConfig {
   serviceName: string;
   serviceVersion?: string;
   environment: "development" | "staging" | "production";
-  otlpEndpoint: string;
+  otlpEndpoint?: string;
   otlpHeaders?: Record<string, string>;
 }
 
@@ -67,7 +67,7 @@ export function initObservability(config: ObservabilityConfig): {
   tracer: Tracer;
   meter: Meter;
 } {
-  if (initialized) {
+  if (initialized || !config.otlpEndpoint) {
     return {
       tracer: trace.getTracer(config.serviceName),
       meter: metrics.getMeter(config.serviceName),
