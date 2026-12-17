@@ -1,13 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 
-const PROTECTED_PREFIXES = ["/app", "/dashboard", "/api/v1"];
+const PROTECTED_PREFIXES = ["/app", "/dashboard", "/api/v1", "/client", "/api/client"];
 
 export async function middleware(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
   // The machine intake route authenticates its own HMAC; never requires a browser session.
-  if (pathname === "/api/v1/intake/website-submissions") return NextResponse.next();
-  const requiresAuth = PROTECTED_PREFIXES.some((prefix) =>
+  if (["/api/v1/intake/website-submissions","/api/internal/billing-mail","/api/webhooks/resend"].includes(pathname)) return NextResponse.next();
+  const requiresAuth = pathname!=="/client/login" && PROTECTED_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)
   );
 
@@ -66,7 +66,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/login";
+    loginUrl.pathname = pathname.startsWith("/client")?"/client/login":"/login";
     loginUrl.searchParams.set("redirect", pathname);
     return NextResponse.redirect(loginUrl);
   }

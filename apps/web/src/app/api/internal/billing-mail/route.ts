@@ -1,0 +1,5 @@
+import {NextResponse,type NextRequest} from "next/server";
+import {constantTimeToken,dispatchBillingMail,queueScheduledBillingReminders,readBillingMailConfig} from "@shadowroot/core";
+import {getServerDatabase} from "@/lib/server-services";
+export const maxDuration=60;
+export async function GET(request:NextRequest){const headers={"Cache-Control":"no-store"},secret=process.env.CRON_SECRET;if(!secret||secret.length<32||!constantTimeToken(request.headers.get("authorization"),`Bearer ${secret}`))return NextResponse.json({error:"Unauthorized"},{status:401,headers});const config=readBillingMailConfig();if(!config)return NextResponse.json({enabled:false},{status:503,headers});try{const db=getServerDatabase().dbHandle.db,reminders=await queueScheduledBillingReminders(db,config.tenantId),delivery=await dispatchBillingMail(db,config.tenantId,config);return NextResponse.json({...reminders,...delivery},{headers});}catch{return NextResponse.json({error:"Billing delivery is temporarily unavailable."},{status:503,headers});}}

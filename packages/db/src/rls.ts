@@ -7,7 +7,7 @@ import type * as schema from "./schema.js";
 export interface TenantExecutionContext {
   tenantId: string;
   userId?: string;
-  actorRole: "authenticated" | "worker";
+  actorRole: "authenticated" | "worker" | "client" | "mail_dispatch";
 }
 
 export type ShadowrootTx = PgTransaction<
