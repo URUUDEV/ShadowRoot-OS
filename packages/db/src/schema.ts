@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -1245,3 +1246,11 @@ export const billingNotifications=pgTable('billing_notifications',{id:uuid('id')
 export const billingMailOutbox=pgTable('billing_mail_outbox',{id:uuid('id').primaryKey().defaultRandom(),tenantId:uuid('tenant_id').notNull(),clientId:uuid('client_id').notNull(),accountId:uuid('account_id').notNull().references(()=>billingAccounts.id),dedupeKey:text('dedupe_key').notNull(),recipient:text('recipient').notNull(),recipientHash:text('recipient_hash').notNull(),deliveryEnvelope:jsonb('delivery_envelope').$type<Record<string,unknown>>(),payload:jsonb('payload').$type<Record<string,unknown>>().notNull(),state:text('state',{enum:['PENDING','SENDING','SENT','SUPPRESSED','UNCERTAIN']}).notNull().default('PENDING'),attempts:integer('attempts').notNull().default(0),firstAttemptAt:timestamp('first_attempt_at',{withTimezone:true}),nextAttemptAt:timestamp('next_attempt_at',{withTimezone:true}).notNull().defaultNow(),leaseUntil:timestamp('lease_until',{withTimezone:true}),providerId:text('provider_id'),deliveredAt:timestamp('delivered_at',{withTimezone:true}),suppressed:boolean('suppressed').notNull().default(false),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow()},t=>[uniqueIndex('billing_mail_dedupe_uq').on(t.tenantId,t.dedupeKey),uniqueIndex('billing_mail_provider_uq').on(t.providerId),index('billing_mail_dispatch_idx').on(t.tenantId,t.state,t.nextAttemptAt)]);
 export const billingMailEvents=pgTable('billing_mail_events',{id:uuid('id').primaryKey().defaultRandom(),tenantId:uuid('tenant_id').notNull(),eventId:text('event_id').notNull(),providerId:text('provider_id').notNull(),kind:text('kind').notNull(),processedAt:timestamp('processed_at',{withTimezone:true}),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow()},t=>[uniqueIndex('billing_mail_events_id_uq').on(t.tenantId,t.eventId)]);
 export const billingMailSuppressions=pgTable('billing_mail_suppressions',{id:uuid('id').primaryKey().defaultRandom(),tenantId:uuid('tenant_id').notNull(),recipientHash:text('recipient_hash').notNull(),reason:text('reason').notNull(),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow()},t=>[uniqueIndex('billing_mail_suppression_uq').on(t.tenantId,t.recipientHash)]);
+
+export const personalOperatingDesks = pgTable("personal_operating_desks", {
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  document: jsonb("document").$type<Record<string, unknown>>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [primaryKey({ columns: [table.tenantId, table.userId] })]);
