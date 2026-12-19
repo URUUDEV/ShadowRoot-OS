@@ -1,3 +1,4 @@
+import { WorkspaceEnrollment } from "@/components/dashboard/workspace-enrollment";
 import { TenantSecurityControls } from "@/components/dashboard/admin-settings";
 import { MfaEnrollmentPanel } from "@/components/dashboard/mfa-enrollment-panel";
 import { Badge, EmptyState, PageHeader, Panel } from "@/components/ui/primitives";
@@ -23,6 +24,7 @@ export default async function AdministrationPage() {
       />
 
       <MfaEnrollmentPanel currentAal={session.aal} />
+      {canManage && <WorkspaceEnrollment tenantId={session.activeTenantId} canEnroll={session.aal === "aal2"} />}
 
       <TenantSecurityControls
         initialMfaRequired={tenant.mfaRequiredForPrivileged}
