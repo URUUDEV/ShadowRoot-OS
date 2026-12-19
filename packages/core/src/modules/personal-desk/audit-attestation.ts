@@ -2,7 +2,7 @@ import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto
 
 export function signPersonalAuditExport(payload: string, privatePem: string) {
   const privateKey = createPrivateKey(privatePem);
-  if (privateKey.asymmetricKeyType !== "ml-dsa-65") {
+  if (String(privateKey.asymmetricKeyType) !== "ml-dsa-65") {
     throw new Error("Personal audit exports require an ML-DSA-65 signing key.");
   }
   const publicKey = createPublicKey(privateKey);
