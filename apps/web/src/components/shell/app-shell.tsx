@@ -40,6 +40,13 @@ interface NavItem {
 }
 
 export const DASHBOARD_NAV_ITEMS: ReadonlyArray<NavItem> = [
+  {
+    label: "Personal Desk",
+    href: "/dashboard/personal-desk",
+    group: "Operations",
+    sprint1: true,
+    icon: CheckSquare,
+  },
   {label:"Client billing",href:"/dashboard/billing",group:"Operations",sprint1:true,icon:Briefcase,adminOnly:true},
   {label:"Commercial catalogue",href:"/dashboard/commercial",group:"Operations",sprint1:true,icon:Briefcase,adminOnly:true},
   {

@@ -20,3 +20,4 @@ export * from "./modules/integrations/index.js";
 export * from "./modules/commercial/index.js";
 export * from "./modules/billing/index.js";
 export * from "./modules/billing/mail.js";
+export * from "./modules/personal-desk/index.js";
