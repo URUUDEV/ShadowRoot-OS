@@ -1,4 +1,4 @@
-import { tenantMemberships, users, withTenantContext, type ShadowrootDb } from "@shadowroot/db";
+import { tenantMemberships, withTenantContext, type ShadowrootDb } from "@shadowroot/db";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, MfaRequiredError, NotFoundError } from "../../errors.js";
@@ -25,17 +25,23 @@ export async function enrollWorkspaceMember(db: ShadowrootDb, actor: ActorPrinci
       eq(tenantMemberships.status, "ACTIVE"),
     )).limit(1);
     if (!operator || !["owner", "admin"].includes(operator.role)) throw new ForbiddenError("Active administrator membership is required.");
-    const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, target.userId)).limit(1);
-    if (!user) throw new NotFoundError("The account must already exist in Shadowroot OS.");
+    // The foreign key verifies the account without exposing the global user directory.
     const [member] = await tx.insert(tenantMemberships)
-      .values({ tenantId: actor.tenantId, userId: user.id, role: "viewer", status: "ACTIVE" })
-      .onConflictDoNothing().returning({ id: tenantMemberships.id });
+      .values({ tenantId: actor.tenantId, userId: target.userId, role: "viewer", status: "ACTIVE" })
+      .onConflictDoNothing().returning({ id: tenantMemberships.id })
+      .catch((error: unknown) => {
+        const cause = error instanceof Error ? error.cause : undefined;
+        if (cause && typeof cause === "object" && "code" in cause && cause.code === "23503") {
+          throw new NotFoundError("The account must already exist in Shadowroot OS.");
+        }
+        throw error;
+      });
     if (!member) throw new ConflictError("This account already has a membership. Use membership management to change it.");
 
     await recordAuditEvent(tx, {
       tenantId: actor.tenantId, actorType: "user", actorId,
       eventType: "membership.enrolled", targetType: "tenant_membership", targetId: member.id,
-      severity: "WARN", metadata: { userId: user.id, role: "viewer", operation: "enrollment" },
+      severity: "WARN", metadata: { userId: target.userId, role: "viewer", operation: "enrollment" },
     });
     return { membershipId: member.id };
   });
