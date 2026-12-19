@@ -21,3 +21,5 @@ export * from "./modules/commercial/index.js";
 export * from "./modules/billing/index.js";
 export * from "./modules/billing/mail.js";
 export * from "./modules/personal-desk/index.js";
+export * from "./modules/memberships/enrollment.js";
+export * from "./modules/personal-desk/audit-attestation.js";

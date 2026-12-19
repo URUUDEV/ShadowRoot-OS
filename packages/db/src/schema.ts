@@ -1254,3 +1254,11 @@ export const personalOperatingDesks = pgTable("personal_operating_desks", {
   document: jsonb("document").$type<Record<string, unknown>>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [primaryKey({ columns: [table.tenantId, table.userId] })]);
+
+export const personalDeskAudit = pgTable("personal_desk_audit", {
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  operation: text("operation", { enum: ["INSERT", "UPDATE"] }).notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [primaryKey({ columns: [table.tenantId, table.userId, table.revision] })]);

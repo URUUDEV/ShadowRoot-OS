@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
-import { createAppDbClient, personalOperatingDesks, withTenantContext } from "@shadowroot/db";
+import { auditLogs, createAppDbClient, personalDeskAudit, personalOperatingDesks, withTenantContext } from "@shadowroot/db";
 import { startPostgresTestCluster, type PostgresTestCluster } from "../../../db/src/__tests__/pg-test-harness.js";
-import { loadPersonalDesk, savePersonalDesk, type ActorPrincipal } from "../index.js";
+import { enrollWorkspaceMember, listPersonalDeskAudit, loadPersonalDesk, savePersonalDesk, type ActorPrincipal } from "../index.js";
 
 describe("Personal Operating Desk isolation", () => {
   let cluster: PostgresTestCluster;
   let db: ReturnType<typeof createAppDbClient>;
   const tenantId = randomUUID(), otherTenant = randomUUID();
-  const userId = randomUUID(), adminId = randomUUID();
+  const userId = randomUUID(), adminId = randomUUID(), enrolledId = randomUUID();
   const actor: ActorPrincipal = { tenantId, userId, actorType: "user", role: "viewer", aal: "aal1" };
   const admin: ActorPrincipal = { ...actor, userId: adminId, role: "admin", aal: "aal2" };
   const data = {
@@ -24,7 +24,8 @@ describe("Personal Operating Desk isolation", () => {
       await sql`insert into tenants (id,slug,name) values
         (${tenantId},${"desk-"+tenantId},'Desk test'),(${otherTenant},${"desk-"+otherTenant},'Other desk')`;
       await sql`insert into users (id,email,full_name) values
-        (${userId},${userId+"@example.invalid"},'Desk user'),(${adminId},${adminId+"@example.invalid"},'Desk admin')`;
+        (${userId},${userId+"@example.invalid"},'Desk user'),(${adminId},${adminId+"@example.invalid"},'Desk admin'),
+        (${enrolledId},${enrolledId+"@example.invalid"},'New member')`;
       await sql`insert into tenant_memberships (tenant_id,user_id,role,status) values
         (${tenantId},${userId},'viewer','ACTIVE'),(${tenantId},${adminId},'admin','ACTIVE'),
         (${otherTenant},${userId},'viewer','ACTIVE')`;
@@ -58,5 +59,30 @@ describe("Personal Operating Desk isolation", () => {
     ]);
     expect(competing.filter(row => row.status === "fulfilled")).toHaveLength(1);
     expect((await loadPersonalDesk(db.db, actor)).revision).toBe(2);
+    const audit = await listPersonalDeskAudit(db.db, actor);
+    expect(audit.map(row => [row.revision, row.operation])).toEqual([[2, "UPDATE"], [1, "INSERT"]]);
+    expect(await listPersonalDeskAudit(db.db, admin)).toEqual([]);
+    await expect(withTenantContext(db.db, { tenantId, userId, actorRole: "authenticated" },
+      tx => tx.update(personalDeskAudit).set({ revision: 99 }),
+    )).rejects.toThrow();
+    await expect(withTenantContext(db.db, { tenantId, userId, actorRole: "authenticated" },
+      tx => tx.insert(personalDeskAudit).values({ tenantId, userId, revision: 99, operation: "UPDATE" }),
+    )).rejects.toThrow();
+  });
+
+  it("requires a separate MFA-verified admin and audits least-privilege enrollment", async () => {
+    const target = { tenantId, userId: enrolledId };
+    await expect(enrollWorkspaceMember(db.db, { ...admin, aal: "aal1" }, target)).rejects.toThrow(/MFA/);
+    await expect(enrollWorkspaceMember(db.db, actor, target)).rejects.toThrow(/administrator/);
+    await expect(enrollWorkspaceMember(db.db, admin, { tenantId, userId: adminId })).rejects.toThrow(/yourself/);
+    const { membershipId } = await enrollWorkspaceMember(db.db, admin, target);
+    const newMember: ActorPrincipal = { ...actor, userId: enrolledId };
+    expect((await loadPersonalDesk(db.db, newMember)).revision).toBe(0);
+    const events = await withTenantContext(db.db, { tenantId, userId: adminId, actorRole: "authenticated" },
+      tx => tx.select().from(auditLogs));
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ eventType: "membership.enrolled", targetId: membershipId, actorId: adminId }),
+    ]));
+    await expect(enrollWorkspaceMember(db.db, admin, target)).rejects.toThrow(/already has/);
   });
 });

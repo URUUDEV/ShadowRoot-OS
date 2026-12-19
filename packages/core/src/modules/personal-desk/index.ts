@@ -1,11 +1,12 @@
 import {
+  personalDeskAudit,
   personalOperatingDesks,
   tenantMemberships,
   withTenantContext,
   type ShadowrootDb,
   type ShadowrootTx,
 } from "@shadowroot/db";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, ValidationError } from "../../errors.js";
 import type { ActorPrincipal } from "../permissions/index.js";
@@ -142,4 +143,14 @@ export async function savePersonalDesk(
     if (!changed.length) throw new ConflictError("This desk changed in another tab. Refresh before saving.");
     return { revision, document };
   });
+}
+
+export async function listPersonalDeskAudit(db: ShadowrootDb, actor: ActorPrincipal) {
+  return personalContext(db, actor, (tx, userId) => tx.select({
+    revision: personalDeskAudit.revision,
+    operation: personalDeskAudit.operation,
+    recordedAt: personalDeskAudit.recordedAt,
+  }).from(personalDeskAudit).where(and(
+    eq(personalDeskAudit.tenantId, actor.tenantId), eq(personalDeskAudit.userId, userId),
+  )).orderBy(desc(personalDeskAudit.revision)).limit(100));
 }
