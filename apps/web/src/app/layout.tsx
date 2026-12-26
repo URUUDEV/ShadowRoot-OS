@@ -25,6 +25,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: process.env.NEXT_PUBLIC_APP_URL
+    ? new URL(process.env.NEXT_PUBLIC_APP_URL)
+    : undefined,
   title: "Shadowroot OS — Enterprise Intelligence System",
   description:
     "Controlled-autonomy enterprise operating system and cybersecurity operations platform for Shadowroot Security Technology.",

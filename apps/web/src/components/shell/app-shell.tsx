@@ -27,7 +27,7 @@ import { useState, type ReactNode } from "react";
 import { createShadowrootBrowserAuthClient } from "@shadowroot/auth/browser";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { Badge, StatusIndicator } from "@/components/ui/primitives";
-import { IntelligenceCore } from "@/components/visuals/intelligence-core";
+import { BrandLockup } from "@/components/visuals/brand-lockup";
 import { SystemGridBackground } from "@/components/visuals/system-grid-background";
 
 interface NavItem {
@@ -213,16 +213,10 @@ export function DashboardShell({
 
   const renderNavContent = (onNavigate?: () => void) => (
     <>
-      <div className="flex items-center gap-3 border-b border-[#26313D] px-4 py-4">
-        <IntelligenceCore size="sm" active={false} />
-        <div>
-          <p className="font-heading text-sm font-semibold tracking-tight text-[#E8EDF2]">
-            SHADOWROOT OS
-          </p>
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#38BDF8]">
-            Intelligence System
-          </p>
-        </div>
+      <div className="border-b border-steel px-4 py-3">
+        <Link href="/dashboard" onClick={onNavigate} className="inline-flex min-h-10 items-center rounded-sm">
+          <BrandLockup />
+        </Link>
       </div>
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">

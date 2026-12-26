@@ -17,6 +17,7 @@ import StatusMark from "@/components/react-bits/status-mark";
 import { Badge, StatusIndicator } from "@/components/ui/primitives";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { AgentGlyph } from "@/components/visuals/agent-glyph";
+import { BrandLockup } from "@/components/visuals/brand-lockup";
 import { IntelligenceCore } from "@/components/visuals/intelligence-core";
 import { SystemGridBackground } from "@/components/visuals/system-grid-background";
 
@@ -127,26 +128,16 @@ export default function HomePage() {
       <SystemGridBackground />
 
       <header className="border-b border-[#26313D]/80 bg-[#080B10]/80 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <IntelligenceCore size="sm" active={false} />
-            <div>
-              <span className="font-heading text-sm font-semibold tracking-tight text-[#E8EDF2]">
-                SHADOWROOT OS
-              </span>
-              <span className="ml-2.5 hidden font-mono text-[11px] text-slate-400 sm:inline">
-                Enterprise Intelligence System
-              </span>
-            </div>
-          </div>
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-5 py-4 sm:px-6">
+          <BrandLockup />
 
-          <div className="flex items-center gap-3">
-            <Badge tone="blue">{env}</Badge>
+          <div className="flex shrink-0 items-center gap-3">
+            <div className="sr-only sm:not-sr-only"><Badge tone="blue">{env}</Badge></div>
             <Link
               href="/login"
-              className="rounded-lg border border-[#26313D] bg-[#121820] px-3.5 py-1.5 text-xs font-medium text-[#E8EDF2] transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8]"
+              className="inline-flex min-h-10 items-center whitespace-nowrap rounded-lg border border-steel bg-graphite px-3.5 text-xs font-medium text-platinum transition-colors hover:border-intel-blue/60 hover:text-intel-blue"
             >
-              Operator Sign In
+              Sign in
             </Link>
           </div>
         </div>

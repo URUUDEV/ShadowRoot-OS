@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createShadowrootBrowserAuthClient } from "@shadowroot/auth/browser";
-import BorderGlow from "@/components/react-bits/border-glow";
-import ShinyText from "@/components/react-bits/shiny-text";
-import { Badge, Panel } from "@/components/ui/primitives";
-import { IntelligenceCore } from "@/components/visuals/intelligence-core";
-import { SystemGridBackground } from "@/components/visuals/system-grid-background";
+import { BrandLockup } from "@/components/visuals/brand-lockup";
+
+const inputClassName =
+  "h-12 w-full rounded-md border border-slate-500 bg-graphite px-3.5 text-base text-platinum";
+
+const submitClassName =
+  "min-h-12 w-full rounded-md bg-emerald-accent px-4 py-2 text-sm font-semibold text-obsidian transition-colors hover:bg-emerald-accent/90 disabled:cursor-not-allowed disabled:bg-steel disabled:text-slate-300 motion-reduce:transition-none";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -16,6 +19,11 @@ export default function LoginPage() {
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const totpInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (factorId) totpInput.current?.focus();
+  }, [factorId]);
 
   useEffect(() => {
     const reason = new URLSearchParams(window.location.search).get("reason");
@@ -98,146 +106,123 @@ export default function LoginPage() {
         return;
       }
       window.location.assign("/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verification failed. Try again.");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <main className="relative mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
-      <SystemGridBackground />
+    <main className="flex min-h-screen flex-col bg-obsidian supports-[height:100svh]:min-h-svh lg:grid lg:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)] lg:grid-rows-[auto_1fr]">
+      <header className="mx-auto w-full max-w-lg px-5 pt-6 pb-5 sm:px-10 lg:col-start-1 lg:row-start-1 lg:px-12 lg:pt-10">
+        <Link href="/" className="inline-flex min-h-11 items-center rounded-sm align-top">
+          <BrandLockup />
+        </Link>
+      </header>
 
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <IntelligenceCore size="sm" active={false} />
-          <div>
-            <p className="font-heading text-sm font-semibold tracking-tight text-[#E8EDF2]">
-              SHADOWROOT OS
-            </p>
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#38BDF8]">
-              <ShinyText
-                text="Operator Access"
-                color="#38BDF8"
-                shineColor="#E8EDF2"
-                speed={5}
-                shineWidth={28}
-                glow={0}
-              />
-            </p>
-          </div>
-        </div>
-        <Badge tone="emerald">AAL2 MFA</Badge>
+      <div
+        aria-hidden="true"
+        className="relative mx-5 h-[clamp(6rem,26vw,9rem)] overflow-hidden rounded-xl border border-steel bg-[#0B1118] sm:mx-auto sm:w-full sm:max-w-[27rem] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:my-4 lg:mr-4 lg:ml-0 lg:h-auto lg:w-auto lg:max-w-none"
+      >
+        <picture className="absolute inset-0 block">
+          <source media="(min-width: 64rem)" srcSet="/brand/sign-in-desktop.svg" />
+          <img
+            src="/brand/sign-in-mobile.svg"
+            alt=""
+            width={880}
+            height={256}
+            className="block h-full w-full object-cover lg:object-contain"
+          />
+        </picture>
       </div>
 
-      <BorderGlow
-        backgroundColor="#121820"
-        borderRadius={12}
-        glowColor="199 95 60"
-        colors={["#38BDF8", "#00D9A0", "#1E293B"]}
-        glowIntensity={0.35}
-        glowRadius={18}
-        fillOpacity={0.05}
-        className="w-full"
+      <section
+        aria-labelledby="sign-in-heading"
+        className="mx-auto w-full max-w-lg px-5 pt-7 pb-10 sm:px-10 lg:col-start-1 lg:row-start-2 lg:self-center lg:px-12 lg:pt-10 lg:pb-24"
       >
-        <Panel
-          title={factorId ? "Verify MFA Factor (AAL2)" : "Operator Authentication"}
-          subtitle="Privileged actions require verified MFA session assurance."
-          className="border-0 bg-transparent"
-        >
+        <div className="mb-7">
+          <h1 id="sign-in-heading" className="text-3xl font-semibold tracking-tight text-platinum sm:text-4xl">
+            {factorId ? "Verify your sign-in" : "Sign in"}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-400">
+            {factorId
+              ? "Enter the six-digit code from your authenticator app."
+              : "Use your work account to access your workspace."}
+          </p>
+        </div>
+
         {!isConfigured && (
-          <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-200">
-            Configure <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
-            <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> to sign in against a live
-            Supabase Auth instance.
-          </div>
+          <p className="mb-5 rounded-md border border-amber-500/40 bg-amber-950/40 p-3 text-sm leading-relaxed text-amber-200">
+            Sign-in is unavailable for this environment. Contact your workspace administrator.
+          </p>
         )}
 
         {error && (
-          <div
-            role="alert"
-            className="mb-4 rounded-lg border border-rose-500/40 bg-rose-950/50 p-3 text-xs text-rose-200"
-          >
+          <p role="alert" className="mb-5 rounded-md border border-rose-500/40 bg-rose-950/50 p-3 text-sm leading-relaxed break-words text-rose-200">
             {error}
-          </div>
+          </p>
         )}
 
         {!factorId ? (
-          <form onSubmit={(e) => void handlePasswordSignIn(e)} className="space-y-4">
+          <form onSubmit={(e) => void handlePasswordSignIn(e)} aria-busy={loading} className="space-y-5">
             <div>
-              <label
-                htmlFor="email"
-                className="mb-1 block text-xs font-medium text-slate-300"
-              >
-                Work Email
-              </label>
+              <label htmlFor="email" className="mb-2 block text-sm font-medium text-platinum">Work email</label>
               <input
                 id="email"
                 type="email"
+                name="email"
+                autoComplete="username"
+                autoCapitalize="none"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-[#26313D] bg-[#080B10] px-3 py-2 text-sm text-[#E8EDF2]"
-                placeholder="operator@shadowroot.sec"
+                className={inputClassName}
               />
             </div>
 
             <div>
-              <label
-                htmlFor="password"
-                className="mb-1 block text-xs font-medium text-slate-300"
-              >
-                Password
-              </label>
+              <label htmlFor="password" className="mb-2 block text-sm font-medium text-platinum">Password</label>
               <input
                 id="password"
                 type="password"
+                name="password"
+                autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg border border-[#26313D] bg-[#080B10] px-3 py-2 text-sm text-[#E8EDF2]"
+                className={inputClassName}
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={loading || !isConfigured}
-              className="w-full rounded-lg bg-[#00D9A0] px-4 py-2 text-sm font-semibold text-[#080B10] transition-colors hover:bg-[#00D9A0]/90 disabled:opacity-50"
-            >
-              {loading ? "Signing in..." : "Sign In"}
+            <button type="submit" disabled={loading || !isConfigured} className={submitClassName}>
+              {loading ? "Signing in…" : "Sign in"}
             </button>
           </form>
         ) : (
-          <form onSubmit={(e) => void handleMfaVerify(e)} className="space-y-4">
+          <form onSubmit={(e) => void handleMfaVerify(e)} aria-busy={loading} className="space-y-5">
             <div>
-              <label
-                htmlFor="totp"
-                className="mb-1 block text-xs font-medium text-slate-300"
-              >
-                6-Digit TOTP Code
-              </label>
+              <label htmlFor="totp" className="mb-2 block text-sm font-medium text-platinum">Verification code</label>
               <input
+                ref={totpInput}
                 id="totp"
                 type="text"
+                name="totp"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 pattern="[0-9]{6}"
                 required
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
-                className="w-full rounded-lg border border-[#26313D] bg-[#080B10] px-3 py-2 font-mono text-sm tracking-widest text-[#E8EDF2]"
-                placeholder="000000"
+                className={`${inputClassName} font-mono tracking-widest`}
               />
             </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-lg bg-[#38BDF8] px-4 py-2 text-sm font-semibold text-[#080B10] transition-colors hover:bg-[#38BDF8]/90 disabled:opacity-50"
-            >
-              {loading ? "Verifying..." : "Verify TOTP & Escalate to AAL2"}
+            <button type="submit" disabled={loading} className={submitClassName}>
+              {loading ? "Verifying…" : "Verify code"}
             </button>
           </form>
         )}
-      </Panel>
-      </BorderGlow>
+      </section>
     </main>
   );
 }
